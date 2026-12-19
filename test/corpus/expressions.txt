@@ -1,0 +1,1197 @@
+==================
+A call can select a function, a type argument and a method from different modules
+==================
+M::f<T::U>().N::g()
+---
+(source_file
+  (call_expression
+    function: (member_expression
+      base: (call_expression
+        function: (specialized_expression
+          base: (module_qualified_name
+            (module_selector
+              name: (identifier))
+            name: (identifier))
+          (generic_argument_clause
+            (type_identifier
+              (module_selector
+                name: (identifier))
+              name: (identifier))))
+        arguments: (argument_clause))
+      (module_selector
+        name: (identifier))
+      member: (identifier))
+    arguments: (argument_clause)))
+
+==================
+A selected operator in an argument keeps its operator reference
+==================
+sort(by: Swift::<)
+---
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_clause
+      (argument
+        label: (identifier)
+        value: (module_qualified_name
+          (module_selector
+            name: (identifier))
+          name: (operator_reference))))))
+
+==================
+A specialization call owns its type argument and labeled value
+==================
+make<Box<Int>>(value: n)
+---
+(source_file
+  (call_expression
+    function: (specialized_expression
+      base: (identifier)
+      (generic_argument_clause
+        (type_identifier
+          name: (identifier)
+          (generic_argument_clause
+            (type_identifier
+              name: (identifier))))))
+    arguments: (argument_clause
+      (argument
+        label: (identifier)
+        value: (identifier)))))
+
+==================
+A tuple binding keeps a tuple expression as its initializer
+==================
+let (left, right) = (1, 2)
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (tuple_pattern
+        (tuple_pattern_element
+          pattern: (identifier))
+        (tuple_pattern_element
+          pattern: (identifier)))
+      value: (tuple_expression
+        (argument
+          value: (integer_literal
+            (decimal_digits)))
+        (argument
+          value: (integer_literal
+            (decimal_digits)))))))
+
+==================
+A trailing closure owns its member lookup
+==================
+items.map { $0.name }
+---
+(source_file
+  (trailing_closure_call
+    function: (member_expression
+      base: (identifier)
+      member: (identifier))
+    closure: (closure_expression
+      (member_expression
+        base: (identifier)
+        member: (identifier)))))
+
+==================
+An attributed function type owns its parameter tuple and throwing result
+==================
+let f: @Sendable (Int) async throws -> String = g
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (attributed_type
+          (attribute
+            name: (type_identifier
+              name: (identifier)))
+          (function_type
+            parameters: (tuple_type
+              (tuple_type_element
+                type: (type_identifier
+                  name: (identifier))))
+            (function_effects
+              (throws_clause))
+            result: (type_identifier
+              name: (identifier)))))
+      value: (identifier))))
+
+==================
+A dictionary key path owns its optional subscript
+==================
+let k = \[String: [Int]].values.first?[0]
+
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (key_path_expression
+        (dictionary_type
+          key: (type_identifier
+            name: (identifier))
+          value: (array_type
+            element: (type_identifier
+              name: (identifier))))
+        (key_path_component
+          (identifier))
+        (key_path_component
+          (identifier)
+          (key_path_subscript
+            (argument
+              value: (integer_literal
+                (decimal_digits)))))))))
+
+==================
+A closure signature owns typed parameters, effects and result
+==================
+let f = { (n: Int) async throws -> Int in n }
+
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (closure_expression
+        (closure_signature
+          (closure_parameter_clause
+            (closure_parameter
+              name: (identifier)
+              (type_annotation
+                type: (type_identifier
+                  name: (identifier)))))
+          (function_effects
+            (throws_clause))
+          (return_clause
+            type: (type_identifier
+              name: (identifier))))
+        (identifier)))))
+
+==================
+Comparison operators and specialized calls have distinct structures
+==================
+let flag = a < b && c > d
+let f = make<Int>(using: +)
+
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (infix_expression
+        operand: (identifier)
+        operator: (infix_operator)
+        operand: (identifier)
+        operator: (infix_operator)
+        operand: (identifier)
+        operator: (infix_operator)
+        operand: (identifier))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (call_expression
+        function: (specialized_expression
+          base: (identifier)
+          (generic_argument_clause
+            (type_identifier
+              name: (identifier))))
+        arguments: (argument_clause
+          (argument
+            label: (identifier)
+            value: (operator_reference)))))))
+
+==================
+A comment on each side of an operator supplies infix whitespace
+==================
+let sum = 1/*left*/+/*right*/2
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (infix_expression
+        operand: (integer_literal
+          (decimal_digits))
+        (block_comment
+          (comment_text))
+        operator: (infix_operator)
+        (block_comment
+          (comment_text))
+        operand: (integer_literal
+          (decimal_digits))))))
+
+==================
+Inline arrays retain the count and element in type and value position
+==================
+let buffer: [N of Int] = [N of 0]
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (inline_array_type
+          count: (type_identifier
+            name: (identifier))
+          element: (type_identifier
+            name: (identifier))))
+      value: (inline_array_expression
+        count: (type_identifier
+          name: (identifier))
+        element: (integer_literal
+          (decimal_digits))))))
+
+==================
+The inline array separator must follow the count on its line
+:error
+==================
+let invalid: [4
+of Int]
+---
+
+==================
+Function types specialize a call while expressions between angles stay comparisons
+==================
+f<(Int) -> String>()
+a < b > (c)
+a < b + c > (d)
+---
+(source_file
+  (call_expression
+    function: (specialized_expression
+      base: (identifier)
+      (generic_argument_clause
+        (function_type
+          parameters: (tuple_type
+            (tuple_type_element
+              type: (type_identifier
+                name: (identifier))))
+          result: (type_identifier
+            name: (identifier)))))
+    arguments: (argument_clause))
+  (call_expression
+    function: (specialized_expression
+      base: (identifier)
+      (generic_argument_clause
+        (type_identifier
+          name: (identifier))))
+    arguments: (argument_clause
+      (argument
+        value: (identifier))))
+  (infix_expression
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (parenthesized_expression
+      (identifier))))
+
+==================
+Slash-prefixed operators keep their full spelling next to regex literals
+==================
+map(/+)
+let x = /-value
+let r = /!=/
+---
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_clause
+      (argument
+        value: (operator_reference))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (prefix_expression
+        operator: (prefix_operator)
+        operand: (identifier))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (regex_literal
+        (regex_open)
+        pattern: (regex_pattern
+          body: (regex_sequence
+            (regex_character)
+            (regex_character)))
+        (regex_close)))))
+
+==================
+A next-line trailing closure stays attached to its callee
+==================
+perform
+{ value in value }
+---
+(source_file
+  (trailing_closure_call
+    function: (identifier)
+    closure: (closure_expression
+      (closure_signature
+        (identifier))
+      (identifier))))
+
+==================
+A top-level statement cannot start with a closure
+:error
+==================
+/* header */ { 1 }()
+---
+
+==================
+A closure can start a local expression statement
+==================
+func run() { { 1 }() }
+---
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause)
+    body: (code_block
+      (call_expression
+        function: (closure_expression
+          (integer_literal
+            (decimal_digits)))
+        arguments: (argument_clause)))))
+
+==================
+A literal cannot take a trailing closure
+:error
+==================
+let x = 1 { value }
+---
+
+==================
+Labeled tuples and empty subscripts retain their delimiters
+==================
+let pair = (value: 1, other: 2)
+let item = items[]
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (tuple_expression
+        (argument
+          label: (identifier)
+          value: (integer_literal
+            (decimal_digits)))
+        (argument
+          label: (identifier)
+          value: (integer_literal
+            (decimal_digits))))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (subscript_expression
+        base: (identifier)))))
+
+==================
+A closure can use an empty capture list and variadic parameters
+==================
+let f = { [] (values: Int...) in values }
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (closure_expression
+        (closure_signature
+          (capture_list)
+          (closure_parameter_clause
+            (closure_parameter
+              name: (identifier)
+              (type_annotation
+                type: (type_identifier
+                  name: (identifier))))))
+        (identifier)))))
+
+==================
+Function parameters may have local names and nested labeled tuples
+==================
+let f: (_ value: Int, (left: Int, right: Int)) -> Int
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (function_type
+          parameters: (tuple_type
+            (tuple_type_element
+              (identifier)
+              type: (type_identifier
+                name: (identifier)))
+            (tuple_type_element
+              type: (tuple_type
+                (tuple_type_element
+                  (identifier)
+                  type: (type_identifier
+                    name: (identifier)))
+                (tuple_type_element
+                  (identifier)
+                  type: (type_identifier
+                    name: (identifier))))))
+          result: (type_identifier
+            name: (identifier)))))))
+
+==================
+A function type rejects an external argument label
+:error
+==================
+let f: (value: Int) -> Int
+---
+
+==================
+A comment supplies the right space of a continued operator
+==================
+x
++/* note */y
+/±// note
+z
+---
+(source_file
+  (infix_expression
+    operand: (identifier)
+    operator: (infix_operator)
+    (block_comment
+      (comment_text))
+    operand: (identifier)
+    operator: (infix_operator)
+    (line_comment
+      (comment_text))
+    operand: (identifier)))
+
+==================
+A separate question mark starts a conditional across a newline
+==================
+x
+?/* note */y:z
+---
+(source_file
+  (conditional_expression
+    condition: (identifier)
+    (block_comment
+      (comment_text))
+    consequence: (identifier)
+    alternative: (identifier)))
+
+==================
+A single question mark cannot be a prefix operator
+:error
+==================
+let x = ?value
+---
+
+==================
+Indenting the inline array separator does not allow a line break
+:error
+==================
+let a = [4
+  of T]
+---
+
+==================
+An inline array element is not a function call
+:error
+==================
+let a = [4 of f()]
+---
+
+==================
+An integer count cannot consume the inline array separator
+:error
+==================
+let a: [4of Int]
+---
+
+==================
+An inline array accepts a comment before the separator and a function type after it
+==================
+[4/* count */of (Int) -> T?]
+---
+(source_file
+  (inline_array_expression
+    count: (integer_literal
+      (decimal_digits))
+    (block_comment
+      (comment_text))
+    element: (function_type
+      parameters: (tuple_type
+        (tuple_type_element
+          type: (type_identifier
+            name: (identifier))))
+      result: (optional_type
+        (type_identifier
+          name: (identifier))))))
+
+==================
+A generic count can end immediately before the inline array separator
+==================
+[F<N>of T]
+---
+(source_file
+  (inline_array_expression
+    count: (type_identifier
+      name: (identifier)
+      (generic_argument_clause
+        (type_identifier
+          name: (identifier))))
+    element: (type_identifier
+      name: (identifier))))
+
+==================
+Projected closure parameters and call labels are distinct from implicit arguments
+==================
+let f = { $x in g($label: $x) }
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (closure_expression
+        (closure_signature
+          (identifier))
+        (call_expression
+          function: (identifier)
+          arguments: (argument_clause
+            (argument
+              label: (identifier)
+              value: (identifier))))))))
+
+==================
+An implicit argument number cannot name a member
+:error
+==================
+x.$0
+---
+
+==================
+Whitespace only to the right of a member dot is invalid
+:error
+==================
+foo. bar
+---
+
+==================
+An assignment missing its right operand cannot become a postfix operator
+:error
+==================
+x=
+---
+
+==================
+The equals sign in a closure capture separates the name and initializer
+==================
+let f = { [x=y] in x }
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (closure_expression
+        (closure_signature
+          (capture_list
+            (capture_item
+              (identifier)
+              (identifier))))
+        (identifier)))))
+
+==================
+Ownership keywords can instead name a function, label or closure parameter
+==================
+copy(value)
+open(package: 1)
+let f = { copy in consume copy }
+---
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_clause
+      (argument
+        value: (identifier))))
+  (call_expression
+    function: (identifier)
+    arguments: (argument_clause
+      (argument
+        label: (identifier)
+        value: (integer_literal
+          (decimal_digits)))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (closure_expression
+        (closure_signature
+          (identifier))
+        (ownership_expression
+          (identifier))))))
+
+==================
+Borrow is not an ownership expression prefix
+:error
+==================
+let value = borrow item
+---
+
+==================
+Copy cannot take a numeric literal as its operand
+:error
+==================
+let value = copy 1
+---
+
+==================
+Parentheses on the next line cannot complete a specialized call
+==================
+f<Int>
+(1)
+---
+(source_file
+  (infix_expression
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (postfix_expression
+      operand: (identifier)
+      operator: (postfix_operator)))
+  (parenthesized_expression
+    (integer_literal
+      (decimal_digits))))
+
+==================
+An unowned capture permits attached and separated safety arguments
+==================
+let f = { [unowned(safe) a, unowned (unsafe) b] in a }
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (closure_expression
+        (closure_signature
+          (capture_list
+            (capture_item
+              (identifier))
+            (capture_item
+              (identifier))))
+        (identifier)))))
+
+==================
+Unsafe includes the postfix chain and leaves the next infix operator outside
+==================
+try await unsafe read(x).value + y
+---
+(source_file
+  (infix_expression
+    operand: (try_expression
+      (await_expression
+        (unsafe_expression
+          operand: (member_expression
+            base: (call_expression
+              function: (identifier)
+              arguments: (argument_clause
+                (argument
+                  value: (identifier))))
+            member: (identifier)))))
+    operator: (infix_operator)
+    operand: (identifier)))
+
+==================
+Comments and spaces separate unsafe from its operand while a newline ends the identifier
+==================
+unsafe/*gap*/(x)
+unsafe(x)
+unsafe [i]
+unsafe[i]
+unsafe
+(y)
+---
+(source_file
+  (unsafe_expression
+    (block_comment
+      (comment_text))
+    operand: (parenthesized_expression
+      (identifier)))
+  (call_expression
+    function: (identifier)
+    arguments: (argument_clause
+      (argument
+        value: (identifier))))
+  (unsafe_expression
+    operand: (array_literal
+      (identifier)))
+  (subscript_expression
+    base: (identifier)
+    (argument
+      value: (identifier)))
+  (identifier)
+  (parenthesized_expression
+    (identifier)))
+
+==================
+A brace after unsafe belongs to the condition body or to the closure operand
+==================
+if unsafe {}
+unsafe {}
+for unsafe x in unsafe items {}
+for unsafe in items {}
+---
+(source_file
+  (if_statement
+    conditions: (condition_list
+      (identifier))
+    consequence: (code_block))
+  (unsafe_expression
+    operand: (closure_expression))
+  (for_statement
+    (identifier)
+    sequence: (unsafe_expression
+      operand: (identifier))
+    body: (code_block))
+  (for_statement
+    (identifier)
+    sequence: (identifier)
+    body: (code_block)))
+
+==================
+A symbolic prefix cannot introduce an unsafe expression
+:error
+==================
+!unsafe f()
+---
+
+==================
+A newline after unsafe cannot attach a subscript in an if condition
+:error
+==================
+if unsafe
+[i] {}
+---
+
+==================
+A same-line operator makes the brace a trailing closure of the callable condition
+:error
+==================
+let x = unsafe if ready { 1 } + 2
+---
+
+==================
+A bare regex leaves the characters before its slash to a prefix operator
+==================
+let a = +/b c/
+let d = !/e/.f
+let g = +/h
+let i = (+/)
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (prefix_expression
+        operator: (prefix_operator)
+        operand: (regex_literal
+          (regex_open)
+          pattern: (regex_pattern
+            body: (regex_sequence
+              (regex_character)
+              (regex_character)
+              (regex_character)))
+          (regex_close)))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (prefix_expression
+        operator: (prefix_operator)
+        operand: (member_expression
+          base: (regex_literal
+            (regex_open)
+            pattern: (regex_pattern
+              body: (regex_sequence
+                (regex_character)))
+            (regex_close))
+          member: (identifier)))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (prefix_expression
+        operator: (prefix_operator)
+        operand: (identifier))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (parenthesized_expression
+        (operator_reference)))))
+
+==================
+Slash operators in closed argument lists do not form a bare regex
+==================
+foo(/a, /b)
+bar(/x)/2
+(/x).foo(/y)
+baz((/a), b/)
+---
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_clause
+      (argument
+        value: (prefix_expression
+          operator: (prefix_operator)
+          operand: (identifier)))
+      (argument
+        value: (prefix_expression
+          operator: (prefix_operator)
+          operand: (identifier)))))
+  (infix_expression
+    operand: (call_expression
+      function: (identifier)
+      arguments: (argument_clause
+        (argument
+          value: (prefix_expression
+            operator: (prefix_operator)
+            operand: (identifier)))))
+    operator: (infix_operator)
+    operand: (integer_literal
+      (decimal_digits)))
+  (call_expression
+    function: (member_expression
+      base: (parenthesized_expression
+        (prefix_expression
+          operator: (prefix_operator)
+          operand: (identifier)))
+      member: (identifier))
+    arguments: (argument_clause
+      (argument
+        value: (prefix_expression
+          operator: (prefix_operator)
+          operand: (identifier)))))
+  (call_expression
+    function: (identifier)
+    arguments: (argument_clause
+      (argument
+        value: (parenthesized_expression
+          (prefix_expression
+            operator: (prefix_operator)
+            operand: (identifier))))
+      (argument
+        value: (postfix_expression
+          operand: (identifier)
+          operator: (postfix_operator))))))
+
+==================
+Optional marks after an operand end before the following operator
+==================
+a!=b
+a!==b
+a?+b
+a??=b
+a!.b
+a != b
+---
+(source_file
+  (infix_expression
+    operand: (postfix_expression
+      operand: (identifier)
+      operator: (postfix_operator))
+    operator: (infix_operator)
+    operand: (identifier))
+  (infix_expression
+    operand: (postfix_expression
+      operand: (identifier)
+      operator: (postfix_operator))
+    operator: (infix_operator)
+    operand: (identifier))
+  (infix_expression
+    operand: (postfix_expression
+      operand: (identifier)
+      operator: (postfix_operator))
+    operator: (infix_operator)
+    operand: (identifier))
+  (infix_expression
+    operand: (postfix_expression
+      operand: (postfix_expression
+        operand: (identifier)
+        operator: (postfix_operator))
+      operator: (postfix_operator))
+    operator: (infix_operator)
+    operand: (identifier))
+  (member_expression
+    base: (postfix_expression
+      operand: (identifier)
+      operator: (postfix_operator))
+    member: (identifier))
+  (infix_expression
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (identifier)))
+
+==================
+An arrow remains separate from an operator that starts with it
+==================
+(a)->b
+a ->+ b
+a->+b
+---
+(source_file
+  (function_type
+    parameters: (tuple_type
+      (tuple_type_element
+        type: (type_identifier
+          name: (identifier))))
+    result: (type_identifier
+      name: (identifier)))
+  (infix_expression
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (identifier))
+  (infix_expression
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (identifier)))
+
+==================
+An opening angle can be a postfix operator before a separator, operator or dot
+==================
+f(a<, b)
+[a< + b]
+a<.b
+a<
+b
+---
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_clause
+      (argument
+        value: (postfix_expression
+          operand: (identifier)
+          operator: (postfix_operator)))
+      (argument
+        value: (identifier))))
+  (array_literal
+    (infix_expression
+      operand: (postfix_expression
+        operand: (identifier)
+        operator: (postfix_operator))
+      operator: (infix_operator)
+      operand: (identifier)))
+  (member_expression
+    base: (postfix_expression
+      operand: (identifier)
+      operator: (postfix_operator))
+    member: (identifier))
+  (postfix_expression
+    operand: (identifier)
+    operator: (postfix_operator))
+  (identifier))
+
+==================
+Generic argument lists can be empty
+==================
+let v: V<W<>> = V< >()
+let w = V< >.self
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier)
+          (generic_argument_clause
+            (type_identifier
+              name: (identifier)
+              (generic_argument_clause)))))
+      value: (call_expression
+        function: (specialized_expression
+          base: (identifier)
+          (generic_argument_clause))
+        arguments: (argument_clause))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (member_expression
+        base: (specialized_expression
+          base: (identifier)
+          (generic_argument_clause))
+        member: (identifier)))))
+
+==================
+A cast owns the composition in its type
+==================
+let a = b as A & B ?? c
+let d = b is A&B && c
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (infix_expression
+        operand: (identifier)
+        operand: (composition_type
+          (type_identifier
+            name: (identifier))
+          (type_identifier
+            name: (identifier)))
+        operator: (infix_operator)
+        operand: (identifier))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (infix_expression
+        operand: (identifier)
+        operand: (composition_type
+          (type_identifier
+            name: (identifier))
+          (type_identifier
+            name: (identifier)))
+        operator: (infix_operator)
+        operand: (identifier)))))
+
+==================
+A prefix operator cannot apply to a try expression
+:error
+==================
+-try a
+---
+
+==================
+A prefix operator cannot apply to a dotted prefix operator
+:error
+==================
++.+a
+---
+
+==================
+A question mark joined to another operator cannot start a conditional
+:error
+==================
+a ?-b : c
+---
+
+==================
+A prefix ampersand cannot continue a composition type
+:error
+==================
+let a: P &Q
+---
+
+==================
+An interpolation cannot refer to an operator
+:error
+==================
+"\(+)"
+---
+
+==================
+A labeled interpolation argument cannot refer to an operator
+:error
+==================
+"\(a, b: +)"
+---
+
+==================
+Function types in array initializers retain their parameters, effects and result
+==================
+let a = [(inout A, Any) async -> any P]()
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (call_expression
+        function: (array_literal
+          (function_type
+            parameters: (tuple_type
+              (tuple_type_element
+                type: (attributed_type
+                  (type_identifier
+                    name: (identifier))))
+              (tuple_type_element
+                type: (type_identifier)))
+            (function_effects)
+            result: (existential_type
+              (type_identifier
+                name: (identifier)))))
+        arguments: (argument_clause)))))
+
+==================
+An attribute and an isolation specifier keep a function type in one operand
+==================
+let a = [@A () -> B](), b = [nonisolated(nonsending) () async -> B]()
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (call_expression
+        function: (array_literal
+          (attributed_type
+            (attribute
+              name: (type_identifier
+                name: (identifier)))
+            (function_type
+              parameters: (tuple_type)
+              result: (type_identifier
+                name: (identifier)))))
+        arguments: (argument_clause)))
+    (pattern_binding
+      pattern: (identifier)
+      value: (call_expression
+        function: (array_literal
+          (attributed_type
+            (function_type
+              parameters: (tuple_type)
+              (function_effects)
+              result: (type_identifier
+                name: (identifier)))))
+        arguments: (argument_clause)))))
+
+==================
+A pack expansion covers a whole expression
+==================
+f(repeat each a + b, try repeat g(each c))
+---
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_clause
+      (argument
+        value: (ownership_expression
+          (infix_expression
+            operand: (ownership_expression
+              (identifier))
+            operator: (infix_operator)
+            operand: (identifier))))
+      (argument
+        value: (try_expression
+          (ownership_expression
+            (call_expression
+              function: (identifier)
+              arguments: (argument_clause
+                (argument
+                  value: (ownership_expression
+                    (identifier)))))))))))
+
+==================
+A cast can follow a switch expression
+==================
+let a = switch b { case _: c } as D
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (infix_expression
+        operand: (switch_expression
+          value: (identifier)
+          (switch_case
+            (case_item
+              pattern: (wildcard_pattern))
+            (identifier)))
+        operand: (type_identifier
+          name: (identifier))))))

@@ -1,0 +1,1888 @@
+==================
+Empty Swift source
+==================
+
+---
+(source_file)
+
+==================
+Compile-time constants distinguish declaration and type modifiers from a label
+==================
+_const let answer = 42
+func f(_const x: _const Int) -> _const Int { x }
+
+---
+(source_file
+  (constant_declaration
+    (declaration_modifier)
+    (pattern_binding
+      pattern: (identifier)
+      value: (integer_literal
+        (decimal_digits))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause
+      (parameter
+        name: (identifier)
+        local_name: (identifier)
+        (type_annotation
+          type: (attributed_type
+            (type_identifier
+              name: (identifier))))))
+    result: (return_clause
+      type: (attributed_type
+        (type_identifier
+          name: (identifier))))
+    body: (code_block
+      (identifier))))
+
+==================
+Scoped imports select a single name or operator
+==================
+import func M::f
+import func Swift::+
+---
+(source_file
+  (import_declaration
+    path: (import_path
+      (module_selector
+        name: (identifier))
+      (identifier)))
+  (import_declaration
+    path: (import_path
+      (module_selector
+        name: (identifier))
+      (operator_name))))
+
+==================
+Constant declarations own type annotations and initializers
+==================
+let n: Int = 1
+let s: Int = "x"
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier)))
+      value: (integer_literal
+        (decimal_digits))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier)))
+      value: (string_literal
+        (string_open)
+        (string_content)
+        (string_close)))))
+
+==================
+Generic function owns its signature and return statement
+==================
+func id<T>(_ x: T) -> T { return x }
+---
+(source_file
+  (function_declaration
+    name: (identifier)
+    (generic_parameter_clause
+      (generic_parameter
+        name: (identifier)))
+    parameters: (parameter_clause
+      (parameter
+        local_name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    result: (return_clause
+      type: (type_identifier
+        name: (identifier)))
+    body: (code_block
+      (return_statement
+        (identifier)))))
+
+==================
+A bare reserved word cannot be a constant name
+:error
+==================
+let let = 1
+---
+
+==================
+A function declaration requires parameter type annotations
+:error
+==================
+func f(x) {}
+---
+
+==================
+A macro declaration owns its external definition
+==================
+macro M() = #externalMacro(module: "A", type: "B")
+---
+(source_file
+  (macro_declaration
+    name: (identifier)
+    parameters: (parameter_clause)
+    definition: (macro_expansion
+      name: (identifier)
+      (argument_clause
+        (argument
+          label: (identifier)
+          value: (string_literal
+            (string_open)
+            (string_content)
+            (string_close)))
+        (argument
+          label: (identifier)
+          value: (string_literal
+            (string_open)
+            (string_content)
+            (string_close)))))))
+
+==================
+Contextual keywords remain available as binding names
+==================
+func f(let value: Int) { let open = value }
+
+---
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause
+      (parameter
+        name: (identifier)
+        local_name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    body: (code_block
+      (constant_declaration
+        (pattern_binding
+          pattern: (identifier)
+          value: (identifier))))))
+
+==================
+A borrowed parameter and noncopyable constraint retain their types
+==================
+func value<T: ~Copyable>(_ input: borrowing T) -> Int { 1 }
+
+---
+(source_file
+  (function_declaration
+    name: (identifier)
+    (generic_parameter_clause
+      (generic_parameter
+        name: (identifier)
+        (type_annotation
+          type: (suppressed_type
+            (type_identifier
+              name: (identifier))))))
+    parameters: (parameter_clause
+      (parameter
+        local_name: (identifier)
+        (type_annotation
+          type: (attributed_type
+            (type_identifier
+              name: (identifier))))))
+    result: (return_clause
+      type: (type_identifier
+        name: (identifier)))
+    body: (code_block
+      (integer_literal
+        (decimal_digits)))))
+
+==================
+A constraint and a commented next-line brace belong to the function
+==================
+func pick<T>(_ x: T) -> T
+where T: P
+// body
+{ x }
+---
+(source_file
+  (function_declaration
+    name: (identifier)
+    (generic_parameter_clause
+      (generic_parameter
+        name: (identifier)))
+    parameters: (parameter_clause
+      (parameter
+        local_name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    result: (return_clause
+      type: (type_identifier
+        name: (identifier)))
+    (generic_where_clause
+      (generic_requirement
+        left: (type_identifier
+          name: (identifier))
+        right: (type_identifier
+          name: (identifier))))
+    (line_comment
+      (comment_text))
+    body: (code_block
+      (identifier))))
+
+==================
+Qualified attributes and backticked names retain their source spelling
+==================
+@Library.Mark func `two words`() {}
+---
+(source_file
+  (function_declaration
+    (attribute
+      name: (qualified_type
+        base: (type_identifier
+          name: (identifier))
+        member: (type_identifier
+          name: (identifier))))
+    name: (identifier)
+    parameters: (parameter_clause)
+    body: (code_block)))
+
+==================
+A raw identifier requires more than whitespace
+:error
+==================
+let `   ` = 1
+---
+
+==================
+A projected name is not a new binding
+:error
+==================
+let $projected = 1
+---
+
+==================
+A protocol accessor requirement and an implemented accessor have different bodies
+==================
+protocol P {
+#if A
+var item: Int { get set }
+#endif
+}
+struct S { var item: Int { get { 1 } set {} } }
+---
+(source_file
+  (protocol_declaration
+    name: (identifier)
+    body: (member_block
+      member: (conditional_compilation_block
+        (if_directive
+          condition: (identifier)
+          member: (variable_declaration
+            (pattern_binding
+              pattern: (identifier)
+              type_annotation: (type_annotation
+                type: (type_identifier
+                  name: (identifier))))
+            body: (accessor_block
+              (accessor_declaration)
+              (accessor_declaration)))))))
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))
+        body: (accessor_block
+          (accessor_declaration
+            (code_block
+              (integer_literal
+                (decimal_digits))))
+          (accessor_declaration
+            (code_block)))))))
+
+==================
+Observers attach to the property and a regular trailing closure to its initializer
+==================
+var item = f { didSet {} }
+var value = f { get }
+---
+(source_file
+  (variable_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (identifier))
+    body: (accessor_block
+      (accessor_declaration
+        (code_block))))
+  (variable_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (trailing_closure_call
+        function: (identifier)
+        closure: (closure_expression
+          (identifier))))))
+
+==================
+A bare getter requires an explicit property type
+:error
+==================
+var count = 1
+{ get }
+---
+
+==================
+An accessor implementation needs its getter body
+:error
+==================
+struct S { var item: Int { get } }
+---
+
+==================
+A protocol getter cannot supply an implementation
+:error
+==================
+protocol P { var item: Int { get { 1 } } }
+---
+
+==================
+A borrowing getter is an accessor with a body
+==================
+struct Box { var value: Int { borrow { return storage } } }
+---
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))
+        body: (accessor_block
+          (accessor_declaration
+            (code_block
+              (return_statement
+                (identifier)))))))))
+
+==================
+An initializer is a member declaration
+:error
+==================
+init() {}
+---
+
+==================
+A deinitializer cannot be declared at file scope
+:error
+==================
+deinit {}
+---
+
+==================
+A subscript cannot be declared as a local function
+:error
+==================
+func f() { subscript(i: Int) -> Int { i } }
+---
+
+==================
+An associated type belongs to a protocol
+:error
+==================
+struct C { associatedtype Item }
+---
+
+==================
+Swift 6 mode rejects experimental yielding accessors
+:error
+==================
+protocol P { var item: Int { yielding borrow } }
+---
+
+==================
+Dollar signs can continue a binding name and start a projected reference
+==================
+let a$b: $T = $$x
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier)))
+      value: (identifier))))
+
+==================
+Backticks do not permit a projected binding name
+:error
+==================
+let `$foo` = 1
+---
+
+==================
+A nonbreaking space cannot separate words in a backticked name
+:error
+==================
+let `one two` = 1
+---
+
+==================
+A comment cannot supply whitespace on only one side of an initializer
+:error
+==================
+let x=/*note*/1
+---
+
+==================
+A compound operator cannot be split into an initializer and a unary sign
+:error
+==================
+let x=-1
+---
+
+==================
+Protocol accessors cannot mix borrowing and setting
+:error
+==================
+protocol P { var x: Int { borrow set } }
+---
+
+==================
+A setter requires a readable property
+:error
+==================
+struct A { var x: Int { set {} } }
+---
+
+==================
+A getter with effects cannot be paired with a setter
+:error
+==================
+protocol P { var x: Int { get async set } }
+---
+
+==================
+A subscript cannot have property observers
+:error
+==================
+struct V { subscript(i: Int) -> Int { didSet {} } }
+---
+
+==================
+An accessor cannot be repeated
+:error
+==================
+struct V { var x: Int { get {} get {} } }
+---
+
+==================
+A semicolon cannot separate property accessors
+:error
+==================
+struct V { var x: Int { get {}; set {} } }
+---
+
+==================
+Protocol accessors keep reversed order and an effectful getter keeps its throws type
+==================
+protocol P {
+  var x: Int { mutate borrow }
+  var y: Int { get async throws(E) }
+}
+---
+(source_file
+  (protocol_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))
+        body: (accessor_block
+          (accessor_declaration)
+          (accessor_declaration)))
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))
+        body: (accessor_block
+          (accessor_declaration
+            (function_effects
+              (throws_clause
+                (type_identifier
+                  name: (identifier))))))))))
+
+==================
+A multiline actor name after specialization starts a declaration
+==================
+let x = f<Int>
+actor /* note */
+LongNominalTypeName {}
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (specialized_expression
+        base: (identifier)
+        (generic_argument_clause
+          (type_identifier
+            name: (identifier))))))
+  (actor_declaration
+    (block_comment
+      (comment_text))
+    name: (identifier)
+    body: (member_block)))
+
+==================
+Contextual declaration heads own their continuation across a newline
+==================
+open
+func f() {}
+macro
+m() = #foo()
+async
+let n = f()
+---
+(source_file
+  (function_declaration
+    (declaration_modifier)
+    name: (identifier)
+    parameters: (parameter_clause)
+    body: (code_block))
+  (macro_declaration
+    name: (identifier)
+    parameters: (parameter_clause)
+    definition: (macro_expansion
+      name: (identifier)
+      (argument_clause)))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (call_expression
+        function: (identifier)
+        arguments: (argument_clause)))))
+
+==================
+An actor name after a newline still requires a body
+:error
+==================
+actor
+MissingBody
+---
+
+==================
+Attributes precede declaration modifiers
+:error
+==================
+public @A func f() {}
+---
+
+==================
+An attribute name must follow its at sign immediately
+:error
+==================
+@ A func f() {}
+---
+
+==================
+A comment cannot separate an attribute from its argument clause
+:error
+==================
+@A/*gap*/(x) func f() {}
+---
+
+==================
+A setter access modifier cannot split its parentheses from the keyword
+:error
+==================
+private (set) var x: Int
+---
+
+==================
+Read and modify accessors yield a single value with optional parentheses
+==================
+var v: T {
+  _read {
+    if ok { yield x } else { yield((x, y)) }
+  }
+  _modify { yield &x }
+}
+---
+(source_file
+  (variable_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier))))
+    body: (accessor_block
+      (accessor_declaration
+        (code_block
+          (if_statement
+            conditions: (condition_list
+              (identifier))
+            consequence: (code_block
+              (yield_statement
+                (identifier)))
+            alternative: (code_block
+              (yield_statement
+                (tuple_expression
+                  (argument
+                    value: (identifier))
+                  (argument
+                    value: (identifier))))))))
+      (accessor_declaration
+        (code_block
+          (yield_statement
+            (prefix_expression
+              operator: (prefix_operator)
+              operand: (identifier))))))))
+
+==================
+Both compilation branches inherit yield from the accessor
+==================
+var v: T { _read {
+#if true
+yield /*gap*/ (+,)
+#else
+yield (())
+#endif
+} }
+---
+(source_file
+  (variable_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier))))
+    body: (accessor_block
+      (accessor_declaration
+        (code_block
+          (conditional_compilation_block
+            (if_directive
+              condition: (boolean_literal)
+              (yield_statement
+                (block_comment
+                  (comment_text))
+                (operator_reference)))
+            (else_directive
+              (yield_statement
+                (tuple_expression)))))))))
+
+==================
+A label named yield can precede a loop that yields a prefix expression
+==================
+var v: T { _read {
+  yield
+  : while ok { yield /x }
+} }
+---
+(source_file
+  (variable_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier))))
+    body: (accessor_block
+      (accessor_declaration
+        (code_block
+          (labeled_statement
+            label: (identifier)
+            (while_statement
+              conditions: (condition_list
+                (identifier))
+              body: (code_block
+                (yield_statement
+                  (prefix_expression
+                    operator: (prefix_operator)
+                    operand: (identifier)))))))))))
+
+==================
+Only an unparenthesized yield value can continue with a member call on the next line
+==================
+var v: T { _read {
+  yield(x)
+  .foo()
+  yield x
+  .foo()
+} }
+---
+(source_file
+  (variable_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier))))
+    body: (accessor_block
+      (accessor_declaration
+        (code_block
+          (yield_statement
+            (identifier))
+          (call_expression
+            function: (implicit_member_expression
+              member: (identifier))
+            arguments: (argument_clause))
+          (yield_statement
+            (call_expression
+              function: (member_expression
+                base: (identifier)
+                member: (identifier))
+              arguments: (argument_clause))))))))
+
+==================
+A file-scope yield identifier cannot take an unparenthesized value
+:error
+==================
+yield value
+---
+
+==================
+An ordinary function cannot yield a value
+:error
+==================
+func f() { yield x }
+---
+
+==================
+A nested function starts a new body inside a read accessor
+:error
+==================
+var v: T { _read { func f() { yield x } } }
+---
+
+==================
+A closure body does not inherit yield from a read accessor
+:error
+==================
+var v: T { _read { let f = { yield x } } }
+---
+
+==================
+A deferred body does not inherit yield from a modify accessor
+:error
+==================
+var v: T { get { return x } _modify { defer { yield &x } } }
+---
+
+==================
+Borrow accessors do not introduce yield statements
+:error
+==================
+struct S { var v: T { borrow { yield x } } }
+---
+
+==================
+Mutate accessors do not introduce yield statements
+:error
+==================
+struct S { var v: T { borrow { return x } mutate { yield &x } } }
+---
+
+==================
+A yield statement needs a value or a parenthesized list
+:error
+==================
+var v: T { _read { yield } }
+---
+
+==================
+An attached ampersand cannot start the yielded operand
+:error
+==================
+var v: T { _read { yield&x } }
+---
+
+==================
+A yielded list cannot contain argument labels
+:error
+==================
+var v: T { _read { yield(label: x) } }
+---
+
+==================
+A misplaced try cannot turn a yield statement into a call
+:error
+==================
+var v: T { _read { try yield(x) } }
+---
+
+==================
+A return statement must end before a yield statement
+:error
+==================
+var v: T { _read { return yield(x) } }
+---
+
+==================
+Declaration access and setter access survive comments and line breaks
+==================
+public /* export */
+private(set) var x: Int
+---
+(source_file
+  (variable_declaration
+    (declaration_modifier)
+    (block_comment
+      (comment_text))
+    (declaration_modifier)
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier))))))
+
+==================
+Class methods and borrowed properties retain the class context across directives
+==================
+class Box {
+#if true
+class func make() {}
+#else
+open(set) var value: Int { borrowing borrow { return stored } }
+#endif
+}
+---
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (member_block
+      member: (conditional_compilation_block
+        (if_directive
+          condition: (boolean_literal)
+          member: (function_declaration
+            (declaration_modifier)
+            name: (identifier)
+            parameters: (parameter_clause)
+            body: (code_block)))
+        (else_directive
+          member: (variable_declaration
+            (declaration_modifier)
+            (pattern_binding
+              pattern: (identifier)
+              type_annotation: (type_annotation
+                type: (type_identifier
+                  name: (identifier))))
+            body: (accessor_block
+              (accessor_declaration
+                (code_block
+                  (return_statement
+                    (identifier)))))))))))
+
+==================
+An attribute can qualify a modifier name and a type attribute can escape its argument
+==================
+@Module.open(x) var value: Int
+typealias F = @isolated(`any`) () -> Void
+---
+(source_file
+  (variable_declaration
+    (attribute
+      name: (qualified_type
+        base: (type_identifier
+          name: (identifier))
+        member: (type_identifier
+          name: (identifier)))
+      (attribute_arguments
+        (argument
+          value: (identifier))))
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier)))))
+  (typealias_declaration
+    name: (identifier)
+    type: (attributed_type
+      (attribute
+        name: (type_identifier
+          name: (identifier))
+        (attribute_arguments
+          (identifier)))
+      (function_type
+        parameters: (tuple_type)
+        result: (type_identifier
+          name: (identifier))))))
+
+==================
+A callable initializer takes a closure while a typed property permits a borrow accessor
+==================
+struct S {
+var a: T = f { borrow {} }
+var b: T { borrow { return storage } }
+}
+---
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier)))
+          value: (trailing_closure_call
+            function: (identifier)
+            closure: (closure_expression
+              (trailing_closure_call
+                function: (identifier)
+                closure: (closure_expression))))))
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))
+        body: (accessor_block
+          (accessor_declaration
+            (code_block
+              (return_statement
+                (identifier)))))))))
+
+==================
+A call to a contextual modifier is separate from a declaration on the next line
+==================
+final(x)
+final class final {}
+---
+(source_file
+  (call_expression
+    function: (identifier)
+    arguments: (argument_clause
+      (argument
+        value: (identifier))))
+  (class_declaration
+    (declaration_modifier)
+    name: (identifier)
+    body: (member_block)))
+
+==================
+A repeated modifier across comments and lines still belongs to one declaration
+:error
+==================
+final /* gap */
+final class C {}
+---
+
+==================
+Access levels cannot be combined on one declaration
+:error
+==================
+public private var x: Int
+---
+
+==================
+Setter access levels form one modifier group
+:error
+==================
+struct S { public private(set) internal(set) var v: T }
+---
+
+==================
+A property cannot be both weak and unowned
+:error
+==================
+struct S { weak unowned(safe) var v: T }
+---
+
+==================
+A class member cannot also be static
+:error
+==================
+class C { class static func f() {} }
+---
+
+==================
+A class method is not a struct member inside a conditional branch
+:error
+==================
+struct S {
+#if true
+class func f() {}
+#endif
+}
+---
+
+==================
+A local variable cannot have an access level
+:error
+==================
+func f() { private var x: T }
+---
+
+==================
+A file scope conditional does not introduce a member scope
+:error
+==================
+#if true
+static var x: T
+#endif
+---
+
+==================
+An initial open call and a file variable need a separator
+:error
+==================
+open(set) var x: Int
+---
+
+==================
+A global property cannot have a borrow accessor
+:error
+==================
+var x: T { borrow { return storage } }
+---
+
+==================
+A method body resets the enclosing property context
+:error
+==================
+struct S { func f() { var x: T { borrow { return storage } } } }
+---
+
+==================
+A callable initializer takes a closure before it can take a property body
+:error
+==================
+struct S { var x: T = try f() { borrow {} mutate {} } }
+---
+
+==================
+An accessor takes at most one modifier
+:error
+==================
+protocol P { var x: Int { mutating nonmutating get } }
+---
+
+==================
+A modifier cannot precede an attribute on the next line
+:error
+==================
+final
+@A func f() {}
+---
+
+==================
+Open cannot be a declaration attribute with arguments
+:error
+==================
+@open(x) var v: T
+---
+
+==================
+Package cannot be a declaration attribute with arguments
+:error
+==================
+@package(x) var v: T
+---
+
+==================
+A built-in declaration attribute cannot be specialized
+:error
+==================
+@objc<T> func f() {}
+---
+
+==================
+A declaration attribute cannot replace a type attribute
+:error
+==================
+typealias F = @discardableResult () -> Void
+---
+
+==================
+An isolation attribute checks its argument even when escaped
+:error
+==================
+typealias F = @isolated(`other`) () -> Void
+---
+
+==================
+An availability attribute expects an option after the platform comma
+:error
+==================
+@available(iOS, *) func f() {}
+---
+
+==================
+An attached macro needs a recognized role
+:error
+==================
+@attached(unknown) macro M()
+---
+
+==================
+Conditional branches retain member fields only in member lists
+==================
+struct S {
+  #if A
+  let a = 1; var b: Int
+  #elseif B
+  #else
+  #if C
+  func f() {
+    #if D
+    let local = 2
+    #endif
+  }
+  #endif
+  #endif
+}
+---
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (conditional_compilation_block
+        (if_directive
+          condition: (identifier)
+          member: (constant_declaration
+            (pattern_binding
+              pattern: (identifier)
+              value: (integer_literal
+                (decimal_digits))))
+          member: (variable_declaration
+            (pattern_binding
+              pattern: (identifier)
+              type_annotation: (type_annotation
+                type: (type_identifier
+                  name: (identifier))))))
+        (elseif_directive
+          condition: (identifier))
+        (else_directive
+          member: (conditional_compilation_block
+            (if_directive
+              condition: (identifier)
+              member: (function_declaration
+                name: (identifier)
+                parameters: (parameter_clause)
+                body: (code_block
+                  (conditional_compilation_block
+                    (if_directive
+                      condition: (identifier)
+                      (constant_declaration
+                        (pattern_binding
+                          pattern: (identifier)
+                          value: (integer_literal
+                            (decimal_digits)))))))))))))))
+
+==================
+Sending before a function is an attribute name and sending before its argument type is a modifier
+==================
+@sending func plain(_ x: sending T) {}
+---
+(source_file
+  (function_declaration
+    (attribute
+      name: (type_identifier
+        name: (identifier)))
+    name: (identifier)
+    parameters: (parameter_clause
+      (parameter
+        local_name: (identifier)
+        (type_annotation
+          type: (attributed_type
+            (type_identifier
+              name: (identifier))))))
+    body: (code_block)))
+
+==================
+Escaped and qualified sending names retain ordinary attribute arguments
+==================
+@`sending`(1) var escaped: T
+@Module.sending(1) var qualified: T
+---
+(source_file
+  (variable_declaration
+    (attribute
+      name: (type_identifier
+        name: (identifier))
+      (attribute_arguments
+        (argument
+          value: (integer_literal
+            (decimal_digits)))))
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier)))))
+  (variable_declaration
+    (attribute
+      name: (qualified_type
+        base: (type_identifier
+          name: (identifier))
+        member: (type_identifier
+          name: (identifier)))
+      (attribute_arguments
+        (argument
+          value: (integer_literal
+            (decimal_digits)))))
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier))))))
+
+==================
+A sending result can contain a function type with an isolation modifier
+==================
+func f() -> sending nonisolated(nonsending) () -> T {}
+---
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause)
+    result: (return_clause
+      type: (attributed_type
+        (attributed_type
+          (function_type
+            parameters: (tuple_type)
+            result: (type_identifier
+              name: (identifier))))))
+    body: (code_block)))
+
+==================
+Sending before a variable declaration requires a type
+:error
+==================
+@sending var x: T
+---
+
+==================
+A constant declaration cannot supply the type after sending
+:error
+==================
+@sending /*gap*/ let x = 1
+---
+
+==================
+A boolean literal is not a tuple type element after sending
+:error
+==================
+@sending(true) func f() {}
+---
+
+==================
+An attribute cannot repeat the sending specifier
+:error
+==================
+@sending sending T func f() {}
+---
+
+==================
+An ownership specifier cannot follow sending
+:error
+==================
+@sending borrowing T func f() {}
+---
+
+==================
+The target of a sending type attribute cannot also supply the annotated type
+:error
+==================
+typealias F = @sending T
+---
+
+==================
+Unsafe calls to get and borrow remain expressions inside implicit getters
+==================
+struct S {
+  var a: T { unsafe get {} }
+  var b: T { unsafe borrow {} }
+}
+---
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))
+        body: (code_block
+          (unsafe_expression
+            operand: (trailing_closure_call
+              function: (identifier)
+              closure: (closure_expression)))))
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))
+        body: (code_block
+          (unsafe_expression
+            operand: (trailing_closure_call
+              function: (identifier)
+              closure: (closure_expression))))))))
+
+==================
+An operator function leaves its last angle bracket to generic parameters
+==================
+func ==<T>(a: T, b: T) {}
+func << <T>(a: T, b: T) {}
+func <<(a: T, b: T) {}
+func +< T>(a: T) {}
+func +< (a: T) {}
+infix operator +<
+let x = 1
+---
+(source_file
+  (function_declaration
+    name: (operator_name)
+    (generic_parameter_clause
+      (generic_parameter
+        name: (identifier)))
+    parameters: (parameter_clause
+      (parameter
+        name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier))))
+      (parameter
+        name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    body: (code_block))
+  (function_declaration
+    name: (operator_name)
+    (generic_parameter_clause
+      (generic_parameter
+        name: (identifier)))
+    parameters: (parameter_clause
+      (parameter
+        name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier))))
+      (parameter
+        name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    body: (code_block))
+  (function_declaration
+    name: (operator_name)
+    parameters: (parameter_clause
+      (parameter
+        name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier))))
+      (parameter
+        name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    body: (code_block))
+  (function_declaration
+    name: (operator_name)
+    (generic_parameter_clause
+      (generic_parameter
+        name: (identifier)))
+    parameters: (parameter_clause
+      (parameter
+        name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    body: (code_block))
+  (function_declaration
+    name: (operator_name)
+    parameters: (parameter_clause
+      (parameter
+        name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    body: (code_block))
+  (operator_declaration
+    name: (operator_name))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (integer_literal
+        (decimal_digits)))))
+
+==================
+Effects and results can start the next line of a signature
+==================
+func f()
+async throws
+->Int {}
+protocol P {
+  func g()
+  rethrows
+  init()
+  throws(E)
+}
+let c = { (a)
+throws
+in a }
+---
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause)
+    (function_effects
+      (throws_clause))
+    result: (return_clause
+      type: (type_identifier
+        name: (identifier)))
+    body: (code_block))
+  (protocol_declaration
+    name: (identifier)
+    body: (member_block
+      member: (function_declaration
+        name: (identifier)
+        parameters: (parameter_clause)
+        (function_effects
+          (throws_clause)))
+      member: (initializer_declaration
+        parameters: (parameter_clause)
+        (function_effects
+          (throws_clause
+            (type_identifier
+              name: (identifier)))))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (closure_expression
+        (closure_signature
+          (closure_parameter_clause
+            (closure_parameter
+              name: (identifier)))
+          (function_effects
+            (throws_clause)))
+        (identifier)))))
+
+==================
+An async call after a closure statement is not part of a signature
+==================
+let c = { a
+async { b } }
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (closure_expression
+        (identifier)
+        (trailing_closure_call
+          function: (identifier)
+          closure: (closure_expression
+            (identifier)))))))
+
+==================
+A comma can start the next line of a binding or parameter list
+==================
+let a = 1
+, b = 2
+let c = { d
+, e in d }
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (integer_literal
+        (decimal_digits)))
+    (pattern_binding
+      pattern: (identifier)
+      value: (integer_literal
+        (decimal_digits))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (closure_expression
+        (closure_signature
+          (identifier)
+          (identifier))
+        (identifier)))))
+
+==================
+A backticked name needs a character outside the operator set
+:error
+==================
+let `+〡` = 1
+---
+
+==================
+Enum cases own payload names, defaults and literal raw values
+==================
+enum E: A {
+  case a(_ b: B = c, d: D), e
+  case f = -1, g = "h"
+}
+---
+(source_file
+  (enum_declaration
+    name: (identifier)
+    (inheritance_clause
+      (type_identifier
+        name: (identifier)))
+    body: (enum_member_block
+      member: (enum_case_declaration
+        (enum_case
+          name: (identifier)
+          (tuple_type
+            (tuple_type_element
+              (identifier)
+              type: (type_identifier
+                name: (identifier))
+              (identifier))
+            (tuple_type_element
+              (identifier)
+              type: (type_identifier
+                name: (identifier)))))
+        (enum_case
+          name: (identifier)))
+      member: (enum_case_declaration
+        (enum_case
+          name: (identifier)
+          (prefix_expression
+            operator: (prefix_operator)
+            operand: (integer_literal
+              (decimal_digits))))
+        (enum_case
+          name: (identifier)
+          (string_literal
+            (string_open)
+            (string_content)
+            (string_close)))))))
+
+==================
+A macro expansion declaration owns its attributes, modifiers and trailing closure
+==================
+struct S {
+  @A public #m(a) { b }
+  #n
+}
+---
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (trailing_closure_call
+        function: (macro_expansion
+          (attribute
+            name: (type_identifier
+              name: (identifier)))
+          (declaration_modifier)
+          name: (identifier)
+          (argument_clause
+            (argument
+              value: (identifier))))
+        closure: (closure_expression
+          (identifier)))
+      member: (macro_expansion
+        name: (identifier)))))
+
+==================
+An inheritance clause keeps its class requirement and nonisolated conformances
+==================
+protocol P<A, B>: class, C {}
+struct S: @unchecked nonisolated A & B {}
+---
+(source_file
+  (protocol_declaration
+    name: (identifier)
+    (generic_parameter_clause
+      (generic_parameter
+        name: (identifier))
+      (generic_parameter
+        name: (identifier)))
+    (inheritance_clause
+      (type_identifier
+        name: (identifier)))
+    body: (member_block))
+  (struct_declaration
+    name: (identifier)
+    (inheritance_clause
+      (attributed_type
+        (attribute
+          name: (type_identifier
+            name: (identifier)))
+        (attributed_type
+          (composition_type
+            (type_identifier
+              name: (identifier))
+            (type_identifier
+              name: (identifier))))))
+    body: (member_block)))
+
+==================
+Type specifiers precede the attributes of the type they modify
+==================
+func f(a: inout sending @A B) -> sending C {}
+---
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause
+      (parameter
+        name: (identifier)
+        (type_annotation
+          type: (attributed_type
+            (attributed_type
+              (attributed_type
+                (attribute
+                  name: (type_identifier
+                    name: (identifier)))
+                (type_identifier
+                  name: (identifier))))))))
+    result: (return_clause
+      type: (attributed_type
+        (type_identifier
+          name: (identifier))))
+    body: (code_block)))
+
+==================
+A conditional attribute belongs to the declaration below it
+==================
+@A
+#if B
+@C
+#elseif D
+#else
+@E(f)
+#endif
+public func f(
+  #if B
+  @C
+  #endif
+  a: A
+) {}
+---
+(source_file
+  (function_declaration
+    (attribute
+      name: (type_identifier
+        name: (identifier)))
+    (conditional_compilation_block
+      (if_directive
+        condition: (identifier)
+        (attribute
+          name: (type_identifier
+            name: (identifier))))
+      (elseif_directive
+        condition: (identifier))
+      (else_directive
+        (attribute
+          name: (type_identifier
+            name: (identifier))
+          (attribute_arguments
+            (argument
+              value: (identifier))))))
+    (declaration_modifier)
+    name: (identifier)
+    parameters: (parameter_clause
+      (parameter
+        (conditional_compilation_block
+          (if_directive
+            condition: (identifier)
+            (attribute
+              name: (type_identifier
+                name: (identifier)))))
+        name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    body: (code_block)))
+
+==================
+A stored property can initialize others before its getter and setter
+==================
+struct S {
+  var a: A = 1 {
+    @storageRestrictions(initializes: b)
+    init(c) { b = c }
+    get { b }
+    set { b = newValue }
+  }
+}
+---
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier)))
+          value: (integer_literal
+            (decimal_digits)))
+        body: (accessor_block
+          (accessor_declaration
+            (attribute
+              name: (type_identifier
+                name: (identifier))
+              (attribute_arguments
+                (argument
+                  label: (identifier)
+                  value: (identifier))))
+            (identifier)
+            (code_block
+              (infix_expression
+                operand: (identifier)
+                operator: (infix_operator)
+                operand: (identifier))))
+          (accessor_declaration
+            (code_block
+              (identifier)))
+          (accessor_declaration
+            (code_block
+              (infix_expression
+                operand: (identifier)
+                operator: (infix_operator)
+                operand: (identifier)))))))))
+
+==================
+An integer argument may stand on either side of a same-type requirement
+==================
+extension A where 3 == B, C == -1 {}
+---
+(source_file
+  (extension_declaration
+    type: (type_identifier
+      name: (identifier))
+    (generic_where_clause
+      (generic_requirement
+        left: (integer_literal
+          (decimal_digits))
+        right: (type_identifier
+          name: (identifier)))
+      (generic_requirement
+        left: (type_identifier
+          name: (identifier))
+        right: (integer_literal
+          (decimal_digits))))
+    body: (member_block)))
+
+==================
+A mark at the end of a boxed type applies to the whole type
+==================
+let a: any A?
+let b: some A?!
+let c: any A?.B?
+let d: any A? & B
+let e: any ~A?
+
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (optional_type
+          (existential_type
+            (type_identifier
+              name: (identifier)))))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (implicitly_unwrapped_type
+          (optional_type
+            (opaque_type
+              (type_identifier
+                name: (identifier))))))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (optional_type
+          (existential_type
+            (qualified_type
+              base: (optional_type
+                (type_identifier
+                  name: (identifier)))
+              member: (type_identifier
+                name: (identifier))))))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (existential_type
+          (composition_type
+            (optional_type
+              (type_identifier
+                name: (identifier)))
+            (type_identifier
+              name: (identifier)))))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (optional_type
+          (existential_type
+            (suppressed_type
+              (type_identifier
+                name: (identifier)))))))))
+
+==================
+A suppression sign covers the whole type behind it
+==================
+func f<T: ~A.B>(a: T) where T: ~(A) {}
+let x: any ~A.Type & B
+
+---
+(source_file
+  (function_declaration
+    name: (identifier)
+    (generic_parameter_clause
+      (generic_parameter
+        name: (identifier)
+        (type_annotation
+          type: (suppressed_type
+            (qualified_type
+              base: (type_identifier
+                name: (identifier))
+              member: (type_identifier
+                name: (identifier)))))))
+    parameters: (parameter_clause
+      (parameter
+        name: (identifier)
+        (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    (generic_where_clause
+      (generic_requirement
+        left: (type_identifier
+          name: (identifier))
+        right: (suppressed_type
+          (tuple_type
+            (tuple_type_element
+              type: (type_identifier
+                name: (identifier)))))))
+    body: (code_block))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (existential_type
+          (composition_type
+            (suppressed_type
+              (metatype_type
+                base: (type_identifier
+                  name: (identifier))))
+            (type_identifier
+              name: (identifier))))))))

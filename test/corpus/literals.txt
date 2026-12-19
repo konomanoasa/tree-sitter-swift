@@ -1,0 +1,491 @@
+==================
+Division and regex literals in consecutive declarations
+==================
+let q = a / b
+let r = /a/
+let s = q / b
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (infix_expression
+        operand: (identifier)
+        operator: (infix_operator)
+        operand: (identifier))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (regex_literal
+        (regex_open)
+        pattern: (regex_pattern
+          body: (regex_sequence
+            (regex_character)))
+        (regex_close))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (infix_expression
+        operand: (identifier)
+        operator: (infix_operator)
+        operand: (identifier)))))
+
+==================
+Nested block comments and raw string interpolation
+==================
+/* outer /* inner */ tail */
+let s = #"v=\#("x")"#
+---
+(source_file
+  (block_comment
+    (comment_text)
+    (nested_block_comment
+      (comment_text))
+    (comment_text))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (string_literal
+        (string_open)
+        (string_content)
+        (string_interpolation
+          (interpolation_open
+            (interpolation_prefix))
+          (string_literal
+            (string_open)
+            (string_content)
+            (string_close))
+          (interpolation_close))
+        (string_close)))))
+
+==================
+Extended regex delimiter keeps an internal slash
+==================
+let r = ##/a/b/##
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (regex_literal
+        (regex_open)
+        pattern: (regex_pattern
+          body: (regex_sequence
+            (regex_character)
+            (regex_character)
+            (regex_character)))
+        (regex_close)))))
+
+==================
+Multiline string closing quotes must start on a new line
+:error
+==================
+let text = """
+abc"""
+---
+
+==================
+A labeled interpolation argument is parsed as Swift
+==================
+"\(n, radix: 16)"
+---
+(source_file
+  (string_literal
+    (string_open)
+    (string_interpolation
+      (interpolation_open
+        (interpolation_prefix))
+      (identifier)
+      (argument
+        label: (identifier)
+        value: (integer_literal
+          (decimal_digits)))
+      (interpolation_close))
+    (string_close)))
+
+==================
+The closing string indentation must prefix every nonempty content line
+:error
+==================
+let text = """
+ x
+  """
+---
+
+==================
+A whitespace-only string line participates in indentation matching
+:error
+==================
+let text = """
+	
+  """
+---
+
+==================
+An empty line and an interpolation retain a shared multiline indentation
+==================
+let text = """
+
+  value \(n)
+    detail
+  """
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (string_literal
+        (string_open)
+        (string_content)
+        (string_interpolation
+          (interpolation_open
+            (interpolation_prefix))
+          (identifier)
+          (interpolation_close))
+        (string_content)
+        (string_close)))))
+
+==================
+A final line continuation cannot introduce the closing string quotes
+:error
+==================
+let text = """
+  value\
+  """
+---
+
+==================
+Unicode escapes require scalar values
+:error
+==================
+let text = "\u{D800}"
+---
+
+==================
+A bare regex cannot start with unescaped space
+:error
+==================
+let r = / abc/
+---
+
+==================
+A hexadecimal fraction needs its binary exponent
+:error
+==================
+let amount = 0x1.2
+---
+
+==================
+Hexadecimal floats, hexadecimal integers and member access remain distinct
+==================
+let amount = 0x1.facep2
+let member = 0x1.face
+let index = (0x1).0
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (floating_point_literal
+        (hex_digits)
+        (hex_digits)
+        (exponent_part
+          (decimal_digits)))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (member_expression
+        base: (integer_literal
+          (hex_digits))
+        member: (identifier))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (member_expression
+        base: (parenthesized_expression
+          (integer_literal
+            (hex_digits)))
+        member: (integer_literal
+          (decimal_digits))))))
+
+==================
+String interpolation can be empty or end in an argument comma
+==================
+let text = "\()\(n,)"
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (string_literal
+        (string_open)
+        (string_interpolation
+          (interpolation_open
+            (interpolation_prefix))
+          (interpolation_close))
+        (string_interpolation
+          (interpolation_open
+            (interpolation_prefix))
+          (identifier)
+          (interpolation_close))
+        (string_close)))))
+
+==================
+A literal tab is rejected in a single-line extended string
+:error
+==================
+let text = #"a	b"#
+---
+
+==================
+Single-line interpolation cannot cross a line comment
+:error
+==================
+let s = "\(// note
+1)"
+---
+
+==================
+Block comments cannot hide a newline in single-line interpolation
+:error
+==================
+let s = "\(1 /*
+*/)"
+---
+
+==================
+Multiline interpolation checks indentation inside a call
+:error
+==================
+let s = """
+  \(f(
+ 1))
+  """
+---
+
+==================
+Nested string indentation must also satisfy the enclosing string
+:error
+==================
+let s = """
+  \("""
+ x
+ """)
+  """
+---
+
+==================
+A regex inside interpolation shares the enclosing indentation requirement
+:error
+==================
+let s = """
+  \(#/
+  a\
+b
+  /#)
+  """
+---
+
+==================
+A nested multiline string owns its newlines inside single-line interpolation
+==================
+"\("""
+x
+""")"
+---
+(source_file
+  (string_literal
+    (string_open)
+    (string_interpolation
+      (interpolation_open
+        (interpolation_prefix))
+      (string_literal
+        (string_open)
+        (string_content)
+        (string_close))
+      (interpolation_close))
+    (string_close)))
+
+==================
+A numeric literal cannot directly take a tuple index
+:error
+==================
+let amount = 1.2.3
+---
+
+==================
+Numeric components retain radix, separators and exponent signs
+:cst
+==================
+0b10
+0o7
+0xCA__FE_
+12.3_4E-56
+0x1p+2
+---
+0:0  - 4:6    source_file
+0:0  - 0:4      integer_literal
+0:0  - 0:2        "0b"
+0:2  - 0:4        binary_digits `10`
+1:0  - 1:3      integer_literal
+1:0  - 1:2        "0o"
+1:2  - 1:3        octal_digits `7`
+2:0  - 2:9      integer_literal
+2:0  - 2:2        "0x"
+2:2  - 2:4        hex_digits `CA`
+2:4  - 2:5        "_"
+2:5  - 2:6        "_"
+2:6  - 2:8        hex_digits `FE`
+2:8  - 2:9        "_"
+3:0  - 3:10     floating_point_literal
+3:0  - 3:2        decimal_digits `12`
+3:2  - 3:3        "."
+3:3  - 3:4        decimal_digits `3`
+3:4  - 3:5        "_"
+3:5  - 3:6        decimal_digits `4`
+3:6  - 3:10       exponent_part
+3:6  - 3:7          "E"
+3:7  - 3:8          "-"
+3:8  - 3:10         decimal_digits `56`
+4:0  - 4:6      floating_point_literal
+4:0  - 4:2        "0x"
+4:2  - 4:3        hex_digits `1`
+4:3  - 4:6        exponent_part
+4:3  - 4:4          "p"
+4:4  - 4:5          "+"
+4:5  - 4:6          decimal_digits `2`
+
+==================
+A radix prefix requires a digit before underscores
+:error
+==================
+let n = 0x_FF
+---
+
+==================
+A block comment cannot split a radix prefix from its digits
+:error
+==================
+let n = 0b/*gap*/10
+---
+
+==================
+An exponent sign must touch the first digit
+:error
+==================
+let n = 1e+/*gap*/2
+---
+
+==================
+A hexadecimal exponent cannot begin with an underscore
+:error
+==================
+let n = 0x1p_2
+---
+
+==================
+Quotes after a hash delimiter open a single-line string unless a newline follows
+==================
+let s = [#"""#, #"""a"""#, ##"""#a"##]
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (array_literal
+        (string_literal
+          (string_open)
+          (string_content)
+          (string_close))
+        (string_literal
+          (string_open)
+          (string_content)
+          (string_close))
+        (string_literal
+          (string_open)
+          (string_content)
+          (string_close))))))
+
+==================
+A slash that starts a comment cannot close a bare regex
+==================
+let a = /b//c/
+let d = /e/*f*/
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (prefix_expression
+        operator: (prefix_operator)
+        operand: (identifier))))
+  (line_comment
+    (comment_text))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (prefix_expression
+        operator: (prefix_operator)
+        operand: (identifier))))
+  (block_comment
+    (comment_text)))
+
+==================
+A parenthesis after a nested character class belongs to the outer class
+==================
+let r = /[[a])]/
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (regex_literal
+        (regex_open)
+        pattern: (regex_pattern
+          body: (regex_sequence
+            (regex_character_class
+              (regex_class_set
+                (regex_character_class
+                  (regex_class_set
+                    (regex_character)))
+                (regex_character)))))
+        (regex_close)))))
+
+==================
+A space after an escaped backslash can end a bare regex
+==================
+let r = /a\\ /
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (regex_literal
+        (regex_open)
+        pattern: (regex_pattern
+          body: (regex_sequence
+            (regex_character)
+            (regex_escape)
+            (regex_character)))
+        (regex_close)))))
+
+==================
+A multiline string cannot start on the line of its opening quotes
+:error
+==================
+let s = """a"""
+---
+
+==================
+A trailing separator does not continue the integer through a comment
+:error
+==================
+let x = 1_/* gap */23
+---
+
+==================
+Hexadecimal runs cannot join across a comment after an underscore
+:error
+==================
+let x = 0x1_/**/fa
+---

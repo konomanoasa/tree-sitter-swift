@@ -1,0 +1,890 @@
+==================
+Alternation contains a quantified character class inside its left group
+==================
+/([a-z]+)|[0-9]/
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_alternation
+        (regex_sequence
+          (regex_group
+            opening: (regex_group_open)
+            body: (regex_pattern
+              body: (regex_sequence
+                (regex_quantification
+                  operand: (regex_character_class
+                    (regex_class_set
+                      (regex_class_range
+                        start: (regex_character)
+                        end: (regex_character))))
+                  quantifier: (regex_quantifier))))
+            closing: (regex_group_close)))
+        (regex_sequence
+          (regex_character_class
+            (regex_class_set
+              (regex_class_range
+                start: (regex_character)
+                end: (regex_character)))))))
+    (regex_close)))
+
+==================
+An unresolved named backreference retains its reference name
+==================
+#/\k<unknown>/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_backreference
+          name: (regex_reference_name))))
+    (regex_close)))
+
+==================
+A group needs a closing parenthesis inside a closed literal
+:error
+==================
+#/(abc/#
+---
+
+==================
+A trailing hyphen remains a class character
+==================
+/[a-]/
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_character_class
+          (regex_class_set
+            (regex_character)
+            (regex_character)))))
+    (regex_close)))
+
+==================
+An extended literal owns ignored whitespace and a line comment in its pattern
+==================
+#/
+  a+ # comment
+/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_whitespace)
+        (regex_quantification
+          operand: (regex_character)
+          quantifier: (regex_quantifier))
+        (regex_whitespace)
+        (regex_comment
+          (regex_comment_content))
+        (regex_whitespace)))
+    (regex_close)))
+
+==================
+A scoped option changes whitespace inside a class range
+==================
+#/(?x:[a - c]) /#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_group
+          opening: (regex_group_open)
+          kind: (regex_group_specifier
+            enable: (regex_flags))
+          body: (regex_pattern
+            body: (regex_sequence
+              (regex_character_class
+                (regex_class_set
+                  (regex_class_range
+                    start: (regex_character)
+                    (regex_whitespace)
+                    (regex_whitespace)
+                    end: (regex_character))))))
+          closing: (regex_group_close))
+        (regex_character)))
+    (regex_close)))
+
+==================
+A class rejects an escape reserved for a newline sequence outside classes
+:error
+==================
+#/[\R]/#
+---
+
+==================
+An empty set operand is a syntax error
+:error
+==================
+#/[--]/#
+---
+
+==================
+Option scope, named references, conditional branches and callouts
+==================
+let r = #/(*UTF)(?x)(?<part>a+)\k<other>(?(<part>)b|c)(?C17)/#
+
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (regex_literal
+        (regex_open)
+        (regex_global_option
+          opening: (regex_group_open)
+          closing: (regex_group_close))
+        pattern: (regex_pattern
+          body: (regex_sequence
+            (regex_option_setting
+              enable: (regex_flags))
+            (regex_group
+              opening: (regex_group_open)
+              kind: (regex_group_specifier
+                name: (regex_reference_name))
+              body: (regex_pattern
+                body: (regex_sequence
+                  (regex_quantification
+                    operand: (regex_character)
+                    quantifier: (regex_quantifier))))
+              closing: (regex_group_close))
+            (regex_backreference
+              name: (regex_reference_name))
+            (regex_conditional
+              opening: (regex_group_open)
+              (regex_group_open)
+              name: (regex_reference_name)
+              (regex_group_close)
+              consequence: (regex_sequence
+                (regex_character))
+              alternative: (regex_sequence
+                (regex_character))
+              closing: (regex_group_close))
+            (regex_callout
+              opening: (regex_group_open)
+              (regex_count)
+              closing: (regex_group_close))))
+        (regex_close)))))
+
+==================
+A lazy bounded quantifier owns an intersection of character sets
+==================
+let r = #/[[a-z]&&[^aeiou]]{2,4}?/#
+
+---
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (regex_literal
+        (regex_open)
+        pattern: (regex_pattern
+          body: (regex_sequence
+            (regex_quantification
+              operand: (regex_character_class
+                left: (regex_class_set
+                  (regex_character_class
+                    (regex_class_set
+                      (regex_class_range
+                        start: (regex_character)
+                        end: (regex_character)))))
+                operator: (regex_set_operator)
+                right: (regex_class_set
+                  (regex_character_class
+                    (regex_class_set
+                      (regex_character)
+                      (regex_character)
+                      (regex_character)
+                      (regex_character)
+                      (regex_character)))))
+              quantifier: (regex_quantifier
+                minimum: (regex_count)
+                maximum: (regex_count)))))
+        (regex_close)))))
+
+==================
+A significant space is quantified and an escaped brace is a single escape
+==================
+#/a +\{/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_character)
+        (regex_quantification
+          operand: (regex_character)
+          quantifier: (regex_quantifier))
+        (regex_escape)))
+    (regex_close)))
+
+==================
+Extended class whitespace and a colon without a POSIX terminator remain distinct
+==================
+#/(?x:[ a b ])/#
+let r = #/[:x]/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_group
+          opening: (regex_group_open)
+          kind: (regex_group_specifier
+            enable: (regex_flags))
+          body: (regex_pattern
+            body: (regex_sequence
+              (regex_character_class
+                (regex_class_set
+                  (regex_whitespace)
+                  (regex_character)
+                  (regex_whitespace)
+                  (regex_character)
+                  (regex_whitespace)))))
+          closing: (regex_group_close))))
+    (regex_close))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (regex_literal
+        (regex_open)
+        pattern: (regex_pattern
+          body: (regex_sequence
+            (regex_character_class
+              (regex_class_set
+                (regex_character)
+                (regex_character)))))
+        (regex_close)))))
+
+==================
+Unicode scalar lists and octal scalar escapes remain single escapes
+==================
+#/\u{41 1F600}[\o{101}]/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_escape
+          digits: (regex_hex_digits)
+          (regex_whitespace)
+          digits: (regex_hex_digits))
+        (regex_character_class
+          (regex_class_set
+            (regex_escape
+              digits: (regex_octal_digits))))))
+    (regex_close)))
+
+==================
+A surrogate code point cannot be a Unicode scalar escape
+:error
+==================
+#/\u{d800}/#
+---
+
+==================
+A named capture ends immediately after the reference name
+:error
+==================
+#/(?<part >a)/#
+---
+
+==================
+Escaping a physical newline cannot extend a single-line regex
+:error
+==================
+#/a\
+b/#
+---
+
+==================
+The complete reserved interpolation spelling is rejected outside a character class
+:error
+==================
+#/a<{(code)}>b/#
+---
+
+==================
+Scoped extended options use Swift matching flags and retain the group body
+==================
+#/(?i-:x)(?x:[ a ])/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_group
+          opening: (regex_group_open)
+          kind: (regex_group_specifier
+            enable: (regex_flags))
+          body: (regex_pattern
+            body: (regex_sequence
+              (regex_character)))
+          closing: (regex_group_close))
+        (regex_group
+          opening: (regex_group_open)
+          kind: (regex_group_specifier
+            enable: (regex_flags))
+          body: (regex_pattern
+            body: (regex_sequence
+              (regex_character_class
+                (regex_class_set
+                  (regex_whitespace)
+                  (regex_character)
+                  (regex_whitespace)))))
+          closing: (regex_group_close))))
+    (regex_close)))
+
+==================
+Quoted and class literal angles survive the reserved interpolation spelling
+==================
+#/[<{}>]\Q<{sample}>\E<{x/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_character_class
+          (regex_class_set
+            (regex_character)
+            (regex_character)
+            (regex_character)
+            (regex_character)))
+        (regex_quote
+          (regex_character)
+          (regex_character)
+          (regex_character)
+          (regex_character)
+          (regex_character)
+          (regex_character)
+          (regex_character)
+          (regex_character)
+          (regex_character)
+          (regex_character))
+        (regex_character)
+        (regex_character)
+        (regex_character)))
+    (regex_close)))
+
+==================
+An escaped slash cannot terminate the reserved interpolation spelling
+:error
+==================
+/<{a\/b}>/
+---
+
+==================
+An escaped line break can precede the standalone multiline closing delimiter
+==================
+#/
+a\
+/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_whitespace)
+        (regex_character)
+        (regex_escape)))
+    (regex_close)))
+
+==================
+Braced quantifiers keep whitespace around their bounds in ordinary mode
+==================
+#/a{ 2, 4 }?/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_quantification
+          operand: (regex_character)
+          quantifier: (regex_quantifier
+            (regex_whitespace)
+            minimum: (regex_count)
+            (regex_whitespace)
+            maximum: (regex_count)
+            (regex_whitespace)))))
+    (regex_close)))
+
+==================
+An extended quantifier allows whitespace before its reluctant suffix
+==================
+#/(?x)a + ? b/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_option_setting
+          enable: (regex_flags))
+        (regex_quantification
+          operand: (regex_character)
+          (regex_whitespace)
+          quantifier: (regex_quantifier
+            (regex_whitespace)))
+        (regex_whitespace)
+        (regex_character)))
+    (regex_close)))
+
+==================
+A comment separates a regex atom from a quantifier
+:error
+==================
+#/a(?#note)+/#
+---
+
+==================
+A direct anchor cannot be quantified
+:error
+==================
+#/^+/#
+---
+
+==================
+A quoted sequence cannot be quantified
+:error
+==================
+#/\Qab\E+/#
+---
+
+==================
+A lookahead cannot be quantified
+:error
+==================
+#/(?=a)*/#
+---
+
+==================
+Ignored whitespace cannot form a class intersection operand
+:error
+==================
+#/(?x)[a&& ]/#
+---
+
+==================
+The Unicode scalar semantic option cannot be removed
+:error
+==================
+#/(?-u:a)/#
+---
+
+==================
+Literal hyphens can precede and follow a completed range
+==================
+#/[-a-b-c]/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_character_class
+          (regex_class_set
+            (regex_character)
+            (regex_class_range
+              start: (regex_character)
+              end: (regex_character))
+            (regex_character)
+            (regex_character)))))
+    (regex_close)))
+
+==================
+Class escapes accept a trailing hyphen before intersection and set subtraction
+==================
+#/[\d-&&\w--\s]/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_character_class
+          left: (regex_class_set
+            (regex_escape)
+            (regex_character))
+          operator: (regex_set_operator)
+          right: (regex_class_set
+            (regex_escape))
+          operator: (regex_set_operator)
+          right: (regex_class_set
+            (regex_escape)))))
+    (regex_close)))
+
+==================
+Single character and numeric scalar escapes retain their range fields
+==================
+#/[\n-\u{ 41 }\N{U+0042}-Z]/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_character_class
+          (regex_class_set
+            (regex_class_range
+              start: (regex_escape)
+              end: (regex_escape
+                (regex_whitespace)
+                digits: (regex_hex_digits)
+                (regex_whitespace)))
+            (regex_class_range
+              start: (regex_escape
+                digits: (regex_hex_digits))
+              end: (regex_character))))))
+    (regex_close)))
+
+==================
+Descending bounds and large counts retain their source structure
+==================
+#/[z-a]a{2,1}b{999999999999999999999999}/#
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_character_class
+          (regex_class_set
+            (regex_class_range
+              start: (regex_character)
+              end: (regex_character))))
+        (regex_quantification
+          operand: (regex_character)
+          quantifier: (regex_quantifier
+            minimum: (regex_count)
+            maximum: (regex_count)))
+        (regex_quantification
+          operand: (regex_character)
+          quantifier: (regex_quantifier
+            count: (regex_count)))))
+    (regex_close)))
+
+==================
+A digit class cannot end a character range
+:error
+==================
+#/[a-\d]/#
+---
+
+==================
+A digit class cannot start a character range
+:error
+==================
+#/[\d-a]/#
+---
+
+==================
+Ignored whitespace does not turn a class escape into a range endpoint
+:error
+==================
+#/(?x)[a - \v]/#
+---
+
+==================
+A Unicode property cannot start a character range
+:error
+==================
+#/[\p{L}-a]/#
+---
+
+==================
+A POSIX property cannot start a character range
+:error
+==================
+#/[[:digit:]-a]/#
+---
+
+==================
+A nested class cannot start a character range
+:error
+==================
+#/[[ab]-c]/#
+---
+
+==================
+A quoted sequence cannot start a character range
+:error
+==================
+#/[\Qa\E-z]/#
+---
+
+==================
+A single hyphen after a range cannot subtract a nested class
+:error
+==================
+#/[a-b-[c]]/#
+---
+
+==================
+A named character cannot replace a numeric scalar at a range endpoint
+:error
+==================
+#/[a-\N{SPACE}]/#
+---
+
+==================
+A bare non-newline escape is unavailable at the end of a class range
+:error
+==================
+#/[a-\N]/#
+---
+
+==================
+A Unicode scalar list is forbidden in a character class
+:error
+==================
+#/[\u{41 42}]/#
+---
+
+==================
+Conditions are references, recursion checks or groups
+==================
+/(?(<1>)a|b)(?(R1)a)(?(a|b)c)(?(?=a)b)/
+
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_conditional
+          opening: (regex_group_open)
+          (regex_group_open)
+          group: (regex_reference_number)
+          (regex_group_close)
+          consequence: (regex_sequence
+            (regex_character))
+          alternative: (regex_sequence
+            (regex_character))
+          closing: (regex_group_close))
+        (regex_conditional
+          opening: (regex_group_open)
+          (regex_group_open)
+          group: (regex_reference_number)
+          (regex_group_close)
+          consequence: (regex_sequence
+            (regex_character))
+          closing: (regex_group_close))
+        (regex_conditional
+          opening: (regex_group_open)
+          condition: (regex_group
+            opening: (regex_group_open)
+            body: (regex_pattern
+              body: (regex_alternation
+                (regex_sequence
+                  (regex_character))
+                (regex_sequence
+                  (regex_character))))
+            closing: (regex_group_close))
+          consequence: (regex_sequence
+            (regex_character))
+          closing: (regex_group_close))
+        (regex_conditional
+          opening: (regex_group_open)
+          condition: (regex_group
+            opening: (regex_group_open)
+            kind: (regex_group_specifier)
+            body: (regex_pattern
+              body: (regex_sequence
+                (regex_character)))
+            closing: (regex_group_close))
+          consequence: (regex_sequence
+            (regex_character))
+          closing: (regex_group_close))))
+    (regex_close)))
+
+==================
+Absent functions separate the absent pattern from the expression
+==================
+#/(?~a|b)(?~|a)(?~|a|b)(?~|)/#
+
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_absent_function
+          opening: (regex_group_open)
+          body: (regex_pattern
+            body: (regex_alternation
+              (regex_sequence
+                (regex_character))
+              (regex_sequence
+                (regex_character))))
+          closing: (regex_group_close))
+        (regex_absent_function
+          opening: (regex_group_open)
+          absent: (regex_sequence
+            (regex_character))
+          closing: (regex_group_close))
+        (regex_absent_function
+          opening: (regex_group_open)
+          absent: (regex_sequence
+            (regex_character))
+          expression: (regex_sequence
+            (regex_character))
+          closing: (regex_group_close))
+        (regex_absent_function
+          opening: (regex_group_open)
+          closing: (regex_group_close))))
+    (regex_close)))
+
+==================
+An absent function has at most two expressions
+:error
+==================
+#/(?~|a|b|c)/#
+
+---
+
+==================
+A property separates its name from its value
+==================
+#/\p{Script = Latin}[[:^gc=Lu:]]/#
+
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_property
+          name: (regex_property_name)
+          value: (regex_property_name))
+        (regex_character_class
+          (regex_class_set
+            (regex_property
+              name: (regex_property_name)
+              value: (regex_property_name))))))
+    (regex_close)))
+
+==================
+A bracket and colon without a property end start a class
+==================
+#/[[:a\:]][:a=b=c:]/#
+
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_character_class
+          (regex_class_set
+            (regex_character_class
+              (regex_class_set
+                (regex_character)
+                (regex_character)
+                (regex_escape)))))
+        (regex_character_class
+          (regex_class_set
+            (regex_character)
+            (regex_character)
+            (regex_character)
+            (regex_character)
+            (regex_character)
+            (regex_character)
+            (regex_character)))))
+    (regex_close)))
+
+==================
+A literal character includes its combining marks
+==================
+#/❤️+[👍🏽]/#
+
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_quantification
+          operand: (regex_character)
+          quantifier: (regex_quantifier))
+        (regex_character_class
+          (regex_class_set
+            (regex_character)))))
+    (regex_close)))
+
+==================
+Empty options, empty character names and code units are single elements
+==================
+#/(?)\N{}\C/#
+
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_option_setting)
+        (regex_escape)
+        (regex_escape)))
+    (regex_close)))
+
+==================
+Only the accept directive can be quantified
+:error
+==================
+#/(*FAIL)?/#
+
+---
+
+==================
+Names and arguments can contain a slash that does not end the literal
+==================
+#/(*ACCEPT:a/b)?(?C'a/b')(*c{a/b})/#
+
+---
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_sequence
+        (regex_quantification
+          operand: (regex_directive
+            opening: (regex_group_open)
+            (regex_directive_name)
+            closing: (regex_group_close))
+          quantifier: (regex_quantifier))
+        (regex_callout
+          opening: (regex_group_open)
+          (regex_callout_string)
+          closing: (regex_group_close))
+        (regex_callout
+          opening: (regex_group_open)
+          name: (regex_reference_name)
+          (regex_callout_arguments
+            (regex_callout_argument))
+          closing: (regex_group_close))))
+    (regex_close)))
+
+==================
+A braced backreference written with k takes only a name
+:error
+==================
+#/\k{1}/#
+
+---
