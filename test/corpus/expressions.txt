@@ -3,6 +3,7 @@ A call can select a function, a type argument and a method from different module
 ==================
 M::f<T::U>().N::g()
 ---
+
 (source_file
   (call_expression
     function: (member_expression
@@ -28,6 +29,7 @@ A selected operator in an argument keeps its operator reference
 ==================
 sort(by: Swift::<)
 ---
+
 (source_file
   (call_expression
     function: (identifier)
@@ -44,6 +46,7 @@ A specialization call owns its type argument and labeled value
 ==================
 make<Box<Int>>(value: n)
 ---
+
 (source_file
   (call_expression
     function: (specialized_expression
@@ -64,6 +67,7 @@ A tuple binding keeps a tuple expression as its initializer
 ==================
 let (left, right) = (1, 2)
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -81,10 +85,31 @@ let (left, right) = (1, 2)
             (decimal_digits)))))))
 
 ==================
+A parenthesized callee retains the underscore, colon and trailing comma
+:cst
+==================
+(_: f,) {}
+---
+
+0:0  - 0:10   source_file
+0:0  - 0:10     trailing_closure_call
+0:0  - 0:7        function: parenthesized_expression
+0:0  - 0:1          "("
+0:1  - 0:2          "_"
+0:2  - 0:3          ":"
+0:4  - 0:5          identifier `f`
+0:5  - 0:6          ","
+0:6  - 0:7          ")"
+0:8  - 0:10       closure: closure_expression
+0:8  - 0:9          "{"
+0:9  - 0:10         "}"
+
+==================
 A trailing closure owns its member lookup
 ==================
 items.map { $0.name }
 ---
+
 (source_file
   (trailing_closure_call
     function: (member_expression
@@ -100,6 +125,7 @@ An attributed function type owns its parameter tuple and throwing result
 ==================
 let f: @Sendable (Int) async throws -> String = g
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -126,6 +152,7 @@ A dictionary key path owns its optional subscript
 let k = \[String: [Int]].values.first?[0]
 
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -152,6 +179,7 @@ A closure signature owns typed parameters, effects and result
 let f = { (n: Int) async throws -> Int in n }
 
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -178,6 +206,7 @@ let flag = a < b && c > d
 let f = make<Int>(using: +)
 
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -209,6 +238,7 @@ A comment on each side of an operator supplies infix whitespace
 ==================
 let sum = 1/*left*/+/*right*/2
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -229,6 +259,7 @@ Inline arrays retain the count and element in type and value position
 ==================
 let buffer: [N of Int] = [N of 0]
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -253,6 +284,8 @@ let invalid: [4
 of Int]
 ---
 
+
+
 ==================
 Function types specialize a call while expressions between angles stay comparisons
 ==================
@@ -260,6 +293,7 @@ f<(Int) -> String>()
 a < b > (c)
 a < b + c > (d)
 ---
+
 (source_file
   (call_expression
     function: (specialized_expression
@@ -299,6 +333,7 @@ map(/+)
 let x = /-value
 let r = /!=/
 ---
+
 (source_file
   (call_expression
     function: (identifier)
@@ -328,6 +363,7 @@ A next-line trailing closure stays attached to its callee
 perform
 { value in value }
 ---
+
 (source_file
   (trailing_closure_call
     function: (identifier)
@@ -343,11 +379,14 @@ A top-level statement cannot start with a closure
 /* header */ { 1 }()
 ---
 
+
+
 ==================
 A closure can start a local expression statement
 ==================
 func run() { { 1 }() }
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
@@ -366,12 +405,15 @@ A literal cannot take a trailing closure
 let x = 1 { value }
 ---
 
+
+
 ==================
 Labeled tuples and empty subscripts retain their delimiters
 ==================
 let pair = (value: 1, other: 2)
 let item = items[]
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -396,6 +438,7 @@ A closure can use an empty capture list and variadic parameters
 ==================
 let f = { [] (values: Int...) in values }
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -416,6 +459,7 @@ Function parameters may have local names and nested labeled tuples
 ==================
 let f: (_ value: Int, (left: Int, right: Int)) -> Int
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -447,6 +491,8 @@ A function type rejects an external argument label
 let f: (value: Int) -> Int
 ---
 
+
+
 ==================
 A comment supplies the right space of a continued operator
 ==================
@@ -455,6 +501,7 @@ x
 /±// note
 z
 ---
+
 (source_file
   (infix_expression
     operand: (identifier)
@@ -473,6 +520,7 @@ A separate question mark starts a conditional across a newline
 x
 ?/* note */y:z
 ---
+
 (source_file
   (conditional_expression
     condition: (identifier)
@@ -488,6 +536,8 @@ A single question mark cannot be a prefix operator
 let x = ?value
 ---
 
+
+
 ==================
 Indenting the inline array separator does not allow a line break
 :error
@@ -496,12 +546,16 @@ let a = [4
   of T]
 ---
 
+
+
 ==================
 An inline array element is not a function call
 :error
 ==================
 let a = [4 of f()]
 ---
+
+
 
 ==================
 An integer count cannot consume the inline array separator
@@ -510,11 +564,14 @@ An integer count cannot consume the inline array separator
 let a: [4of Int]
 ---
 
+
+
 ==================
 An inline array accepts a comment before the separator and a function type after it
 ==================
 [4/* count */of (Int) -> T?]
 ---
+
 (source_file
   (inline_array_expression
     count: (integer_literal
@@ -535,6 +592,7 @@ A generic count can end immediately before the inline array separator
 ==================
 [F<N>of T]
 ---
+
 (source_file
   (inline_array_expression
     count: (type_identifier
@@ -550,6 +608,7 @@ Projected closure parameters and call labels are distinct from implicit argument
 ==================
 let f = { $x in g($label: $x) }
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -571,12 +630,16 @@ An implicit argument number cannot name a member
 x.$0
 ---
 
+
+
 ==================
 Whitespace only to the right of a member dot is invalid
 :error
 ==================
 foo. bar
 ---
+
+
 
 ==================
 An assignment missing its right operand cannot become a postfix operator
@@ -585,11 +648,14 @@ An assignment missing its right operand cannot become a postfix operator
 x=
 ---
 
+
+
 ==================
 The equals sign in a closure capture separates the name and initializer
 ==================
 let f = { [x=y] in x }
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -609,6 +675,7 @@ copy(value)
 open(package: 1)
 let f = { copy in consume copy }
 ---
+
 (source_file
   (call_expression
     function: (identifier)
@@ -638,6 +705,8 @@ Borrow is not an ownership expression prefix
 let value = borrow item
 ---
 
+
+
 ==================
 Copy cannot take a numeric literal as its operand
 :error
@@ -645,12 +714,15 @@ Copy cannot take a numeric literal as its operand
 let value = copy 1
 ---
 
+
+
 ==================
 Parentheses on the next line cannot complete a specialized call
 ==================
 f<Int>
 (1)
 ---
+
 (source_file
   (infix_expression
     operand: (identifier)
@@ -667,6 +739,7 @@ An unowned capture permits attached and separated safety arguments
 ==================
 let f = { [unowned(safe) a, unowned (unsafe) b] in a }
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -685,6 +758,7 @@ Unsafe includes the postfix chain and leaves the next infix operator outside
 ==================
 try await unsafe read(x).value + y
 ---
+
 (source_file
   (infix_expression
     operand: (try_expression
@@ -710,6 +784,7 @@ unsafe[i]
 unsafe
 (y)
 ---
+
 (source_file
   (unsafe_expression
     (block_comment
@@ -740,6 +815,7 @@ unsafe {}
 for unsafe x in unsafe items {}
 for unsafe in items {}
 ---
+
 (source_file
   (if_statement
     conditions: (condition_list
@@ -764,6 +840,8 @@ A symbolic prefix cannot introduce an unsafe expression
 !unsafe f()
 ---
 
+
+
 ==================
 A newline after unsafe cannot attach a subscript in an if condition
 :error
@@ -772,12 +850,16 @@ if unsafe
 [i] {}
 ---
 
+
+
 ==================
 A same-line operator makes the brace a trailing closure of the callable condition
 :error
 ==================
 let x = unsafe if ready { 1 } + 2
 ---
+
+
 
 ==================
 A bare regex leaves the characters before its slash to a prefix operator
@@ -786,7 +868,9 @@ let a = +/b c/
 let d = !/e/.f
 let g = +/h
 let i = (+/)
+let j = ..</k/
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -824,7 +908,18 @@ let i = (+/)
     (pattern_binding
       pattern: (identifier)
       value: (parenthesized_expression
-        (operator_reference)))))
+        (operator_reference))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (prefix_expression
+        operator: (prefix_operator)
+        operand: (regex_literal
+          (regex_open)
+          pattern: (regex_pattern
+            body: (regex_sequence
+              (regex_character)))
+          (regex_close))))))
 
 ==================
 Slash operators in closed argument lists do not form a bare regex
@@ -834,6 +929,7 @@ bar(/x)/2
 (/x).foo(/y)
 baz((/a), b/)
 ---
+
 (source_file
   (call_expression
     function: (identifier)
@@ -892,6 +988,7 @@ a??=b
 a!.b
 a != b
 ---
+
 (source_file
   (infix_expression
     operand: (postfix_expression
@@ -936,6 +1033,7 @@ An arrow remains separate from an operator that starts with it
 a ->+ b
 a->+b
 ---
+
 (source_file
   (function_type
     parameters: (tuple_type
@@ -962,6 +1060,7 @@ a<.b
 a<
 b
 ---
+
 (source_file
   (call_expression
     function: (identifier)
@@ -995,6 +1094,7 @@ Generic argument lists can be empty
 let v: V<W<>> = V< >()
 let w = V< >.self
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -1026,6 +1126,7 @@ A cast owns the composition in its type
 let a = b as A & B ?? c
 let d = b is A&B && c
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -1059,12 +1160,16 @@ A prefix operator cannot apply to a try expression
 -try a
 ---
 
+
+
 ==================
 A prefix operator cannot apply to a dotted prefix operator
 :error
 ==================
 +.+a
 ---
+
+
 
 ==================
 A question mark joined to another operator cannot start a conditional
@@ -1073,12 +1178,16 @@ A question mark joined to another operator cannot start a conditional
 a ?-b : c
 ---
 
+
+
 ==================
 A prefix ampersand cannot continue a composition type
 :error
 ==================
 let a: P &Q
 ---
+
+
 
 ==================
 An interpolation cannot refer to an operator
@@ -1087,6 +1196,8 @@ An interpolation cannot refer to an operator
 "\(+)"
 ---
 
+
+
 ==================
 A labeled interpolation argument cannot refer to an operator
 :error
@@ -1094,11 +1205,14 @@ A labeled interpolation argument cannot refer to an operator
 "\(a, b: +)"
 ---
 
+
+
 ==================
 Function types in array initializers retain their parameters, effects and result
 ==================
 let a = [(inout A, Any) async -> any P]()
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -1124,6 +1238,7 @@ An attribute and an isolation specifier keep a function type in one operand
 ==================
 let a = [@A () -> B](), b = [nonisolated(nonsending) () async -> B]()
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -1152,10 +1267,31 @@ let a = [@A () -> B](), b = [nonisolated(nonsending) () async -> B]()
         arguments: (argument_clause)))))
 
 ==================
+A prefix operator takes a call where an isolation specifier would start a type
+==================
+let a = -nonisolated(nonsending)()
+---
+
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (prefix_expression
+        operator: (prefix_operator)
+        operand: (call_expression
+          function: (call_expression
+            function: (identifier)
+            arguments: (argument_clause
+              (argument
+                value: (identifier))))
+          arguments: (argument_clause))))))
+
+==================
 A pack expansion covers a whole expression
 ==================
 f(repeat each a + b, try repeat g(each c))
 ---
+
 (source_file
   (call_expression
     function: (identifier)
@@ -1182,6 +1318,7 @@ A cast can follow a switch expression
 ==================
 let a = switch b { case _: c } as D
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding

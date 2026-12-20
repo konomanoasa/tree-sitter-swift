@@ -322,6 +322,50 @@ test("Deleting a newline after a comment restores the specialized call", () => {
   );
 });
 
+test("Removing a tuple element lets the remaining expression take a trailing closure", () => {
+  const root = checkHistory("(_: f, g)", [
+    { startIndex: 6, deleteCount: 2, insert: "", hasError: false },
+    { startIndex: 7, deleteCount: 0, insert: " {}", hasError: false },
+    { startIndex: 5, deleteCount: 1, insert: "", hasError: false },
+    { startIndex: 5, deleteCount: 0, insert: ", g", hasError: true },
+    { startIndex: 5, deleteCount: 3, insert: "", hasError: false },
+  ]);
+  const call = root.firstNamedChild;
+  assert.equal(call?.type, "trailing_closure_call");
+  const callee = call.childForFieldName("function");
+  assert.equal(callee?.type, "parenthesized_expression");
+  assert.equal(callee.text, "(_: f)");
+});
+
+test("Editing the outer binding reclassifies self inside a nested case pattern", () => {
+  const source = "if case .some((self, _)) = pair {}";
+  const startIndex = source.indexOf(".some");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: "let ", hasError: false },
+    { startIndex, deleteCount: 4, insert: "", hasError: false },
+    { startIndex, deleteCount: 0, insert: "var ", hasError: false },
+  ]);
+  const [element] = root.descendantsOfType("tuple_pattern_element");
+  const pattern = element.childForFieldName("pattern");
+  assert.equal(pattern?.type, "identifier");
+  assert.equal(pattern?.text, "self");
+});
+
+test("Editing a binding and its parentheses changes the extent of a case cast", () => {
+  const source = "if case x as T = value {}";
+  const startIndex = source.indexOf("x");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: "let ", hasError: false },
+    { startIndex, deleteCount: 5, insert: "(let x)", hasError: false },
+    { startIndex, deleteCount: 7, insert: "x", hasError: false },
+    { startIndex, deleteCount: 0, insert: "var ", hasError: false },
+  ]);
+  const [binding] = root.descendantsOfType("value_binding_pattern");
+  assert.equal(binding.text, "var x as T");
+  assert.equal(binding.firstNamedChild?.type, "type_casting_pattern");
+  assert.equal(binding.firstNamedChild?.text, "x as T");
+});
+
 test("Changing an accessor reclassifies yield calls inside nested branches", () => {
   const source = "var v: T { get { if ok { yield(x) } } }";
   const startIndex = source.indexOf("get");
@@ -333,6 +377,30 @@ test("Changing an accessor reclassifies yield calls inside nested branches", () 
   ]);
   assert.equal(root.descendantsOfType("yield_statement")[0].text, "yield(x)");
   assert.equal(root.descendantsOfType("call_expression").length, 0);
+});
+
+test("Completing yield on the next line ends the return statement in a read accessor", () => {
+  const source = "var v: T { _read { return\nyieldValue(x) } }";
+  const startIndex = source.indexOf("\n");
+  const root = checkHistory(source, [
+    {
+      startIndex: source.indexOf("Value"),
+      deleteCount: 5,
+      insert: "",
+      hasError: false,
+    },
+    { startIndex, deleteCount: 1, insert: " ", hasError: true },
+    { startIndex, deleteCount: 1, insert: "\r\n", hasError: false },
+  ]);
+  assert.deepEqual(
+    root
+      .descendantsOfType("code_block")[0]
+      .namedChildren.map((node) => [node.type, node.text]),
+    [
+      ["return_statement", "return"],
+      ["yield_statement", "yield(x)"],
+    ],
+  );
 });
 
 test("Repairing a truncated yield value restores its operator and accessor", () => {

@@ -29,9 +29,6 @@ test("Recovery stops before the next declaration after a malformed item", () => 
 });
 
 test("regex names, modifiers, quoted characters, comments and scalar arguments retain exact leaf boundaries", () => {
-  function leaves(n) {
-    return n.childCount ? n.children.flatMap(leaves) : [n.text];
-  }
   const parser = createParser();
   for (const { source, expected } of [
     {
@@ -50,6 +47,113 @@ test("regex names, modifiers, quoted characters, comments and scalar arguments r
         "<",
         "word",
         ">",
+        "/#",
+      ],
+    },
+    {
+      source: "#/(*UTF)(*LIMIT_DEPTH=123)(*PRUNE:a)(*MARK:b)/#",
+      expected: [
+        "#/",
+        "(",
+        "*",
+        "UTF",
+        ")",
+        "(",
+        "*",
+        "LIMIT_DEPTH",
+        "=",
+        "123",
+        ")",
+        "(",
+        "*",
+        "PRUNE",
+        ":",
+        "a",
+        ")",
+        "(",
+        "*",
+        "MARK",
+        ":",
+        "b",
+        ")",
+        "/#",
+      ],
+    },
+    {
+      source: "#/(?C'a/b')(?~|x|y)(?(VERSION>=12.3)a|b)/#",
+      expected: [
+        "#/",
+        "(",
+        "?C",
+        "'",
+        "a/b",
+        "'",
+        ")",
+        "(",
+        "?",
+        "~",
+        "|",
+        "x",
+        "|",
+        "y",
+        ")",
+        "(",
+        "?",
+        "(",
+        "VERSION",
+        ">=",
+        "12",
+        ".",
+        "3",
+        ")",
+        "a",
+        "|",
+        "b",
+        ")",
+        "/#",
+      ],
+    },
+    {
+      source: "#/\\g{-12}\\k<word-1>(?+12)\\01234\\c\\M-a/#",
+      expected: [
+        "#/",
+        "\\g",
+        "{",
+        "-",
+        "12",
+        "}",
+        "\\k",
+        "<",
+        "word",
+        "-",
+        "1",
+        ">",
+        "(",
+        "?",
+        "+",
+        "12",
+        ")",
+        "\\0",
+        "123",
+        "4",
+        "\\c",
+        "\\M-",
+        "a",
+        "/#",
+      ],
+    },
+    {
+      source: "#/\\x41\u0301+\\Q+\u0301\\E\u0301/#",
+      expected: [
+        "#/",
+        "\\x",
+        "4",
+        "1\u0301",
+        "+",
+        "\\Q",
+        "+\u0301",
+        "\\",
+        "E\u0301",
         "/#",
       ],
     },
@@ -223,4 +327,113 @@ test("shebang and line comments stop before CR, CRLF or LF and block comments ne
       ["//"],
     ],
   );
+});
+
+test("UTF-16 buffer boundaries preserve the source text of each leaf", () => {
+  const parser = createParser();
+  for (const [source, expected] of [
+    ["let a𝒜b = 1", "a𝒜b"],
+    ["let r = /a😀b/", "😀"],
+    ["let r = #/(?<a𝒜b>x)/#", "a𝒜b"],
+    ["let r = #/(?<🅰>a)/#", "🅰"],
+    ["let r = #/\\k<a𝒜b>/#", "a𝒜b"],
+    ["let r = #/\\x41\u{e0100}+/#", "1\u{e0100}"],
+    ["let r = #/\\Q\\E\u{e0100}\\E/#", "E\u{e0100}"],
+    ["let r = #/👩🏽‍💻+/#", "👩🏽‍💻"],
+  ]) {
+    const index = source.search(/[\ud800-\udbff]/);
+    for (let bufferSize = 2; bufferSize <= index + 2; bufferSize++) {
+      const root = parser.parse(source, null, { bufferSize }).rootNode;
+      assert.equal(root.hasError, false, source);
+      assert.equal(root.descendantForIndex(index).text, expected, source);
+    }
+  }
+});
+
+function leaves(n) {
+  return n.childCount ? n.children.flatMap(leaves) : [n.text];
+}
+
+test("backticks delimit identifier text and dollar names stay whole", () => {
+  const root = createParser().parse(
+    "let `any`: `Type` = `two words`\nlet f = { $0 + 1 }\nlet x = $label\n",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(root.descendantsOfType("identifier").map(leaves), [
+    ["`", "any", "`"],
+    ["`", "Type", "`"],
+    ["`", "two words", "`"],
+    ["f"],
+    ["$0"],
+    ["x"],
+    ["$label"],
+  ]);
+});
+
+test("condition and availability versions keep each component and dot", () => {
+  const root = createParser().parse(
+    "#if compiler(>=10.42)\n#endif\n#if canImport(A, _version: 1.2)\n#endif\nif #available(macOS 13.1, *) {}\n",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(root.descendantsOfType("version").map(leaves), [
+    ["10", ".", "42"],
+    ["1", ".", "2"],
+    ["13", ".", "1"],
+  ]);
+});
+
+test("attribute arguments and conditional compilation names delimit quoted text", () => {
+  const parser = createParser();
+  const source = [
+    "typealias F = @isolated(`any`) () -> Void",
+    "@attached(`member`) macro M()",
+    "@freestanding(`expression`) macro M() -> Int",
+    "@export(`interface`) import Foundation",
+    "@backDeployed(`before`: macOS 13.0) func f() {}",
+    "@inline(`always`) func f() {}",
+    "typealias F = @convention(`c`) () -> Void",
+    "#if `compiler`(>=5.9)\n#endif",
+    "#if `os`(macOS)\n#endif",
+    "#if `canImport`(A, _version: 1.2)\n#endif",
+    "@available(macOS, `introduced`: 12.0) func f() {}",
+    "@available(macOS, `deprecated`) func f() {}",
+    "@available(`swift` 5.9) func f() {}",
+  ].join("\n");
+  const root = parser.parse(source).rootNode;
+  assert.equal(root.hasError, false, root.toString());
+  const names = root
+    .descendantsOfType("identifier")
+    .filter((node) => node.text.startsWith("`"));
+  assert.deepEqual(
+    names.map((node) => node.childForFieldName("text")?.text),
+    [
+      "any",
+      "member",
+      "expression",
+      "interface",
+      "before",
+      "always",
+      "c",
+      "compiler",
+      "os",
+      "canImport",
+      "introduced",
+      "deprecated",
+      "swift",
+    ],
+  );
+  for (const name of names) {
+    assert.deepEqual(
+      name.children.map((child) => child.type),
+      ["`", "identifier_text", "`"],
+    );
+  }
+  for (const invalid of [
+    "typealias F = @isolated(`other`) () -> Void",
+    "@attached(` member`) macro M()",
+    "@inline(`always/*gap*/`) func f() {}",
+    "#if `other`(macOS)\n#endif\n",
+  ]) {
+    assert.equal(parser.parse(invalid).rootNode.hasError, true, invalid);
+  }
 });

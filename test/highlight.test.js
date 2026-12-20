@@ -186,7 +186,7 @@ let e = obj
   );
 });
 
-test("Only yield statements in accessor scope receive the coroutine capture", () => {
+test("Only yield statements in accessor scope receive the return capture", () => {
   const captures = highlight(`yield(x)
 var v: T {
   _read {
@@ -203,19 +203,17 @@ var v: T {
       .filter(
         ({ node, name }) =>
           node.text === "yield" &&
-          [
-            "keyword.coroutine",
-            "function.call",
-            "function.method.call",
-          ].includes(name),
+          ["keyword.return", "function.call", "function.method.call"].includes(
+            name,
+          ),
       )
       .map(({ name }) => name),
     [
       "function.call",
-      "keyword.coroutine",
+      "keyword.return",
       "function.call",
-      "keyword.coroutine",
-      "keyword.coroutine",
+      "keyword.return",
+      "keyword.return",
       "function.call",
       "function.call",
       "function.call",
@@ -296,6 +294,53 @@ struct S {
   );
 });
 
+test("Functions, methods and operator declarations retain their roles across conditional branches", () => {
+  const source = [
+    "func global<T>(_ value: T) {}",
+    "struct Box {",
+    "  func run() { func local() {} }",
+    "  #if ACTIVE",
+    "  func `repeat`() {}",
+    "  #else",
+    "  func other() {}",
+    "  #endif",
+    "  static func + (lhs: Box, rhs: Box) -> Box { lhs }",
+    "}",
+  ].join("\n");
+  assert.deepEqual(
+    finalCaptures(source).filter(([text]) =>
+      ["global", "T", "run", "local", "repeat", "other", "+"].includes(text),
+    ),
+    [
+      ["global", "function"],
+      ["T", "type.definition"],
+      ["T", "type"],
+      ["run", "function.method"],
+      ["local", "function"],
+      ["repeat", "function.method"],
+      ["other", "function.method"],
+      ["+", "operator"],
+    ],
+  );
+});
+
+test("Loop delimiters, jumps and the closure separator have distinct roles", () => {
+  const source =
+    "for x in xs { if ok { continue }; break }\nlet f = { y in y }";
+  assert.deepEqual(
+    finalCaptures(source).filter(([text]) =>
+      ["for", "in", "continue", "break"].includes(text),
+    ),
+    [
+      ["for", "keyword.repeat"],
+      ["in", "keyword.repeat"],
+      ["continue", "keyword"],
+      ["break", "keyword"],
+      ["in", "keyword"],
+    ],
+  );
+});
+
 test("Property names in every type body use the member capture in conditional branches", () => {
   for (const kind of [
     "struct",
@@ -364,7 +409,7 @@ test("Keyword tuple labels preserve the leaves for nil, super and fallthrough ou
       ["identifier", "variable"],
       ["identifier", "variable"],
       ["super_expression", "variable.builtin"],
-      ["fallthrough_statement", "keyword.return"],
+      ["fallthrough_statement", "keyword"],
       ["nil_literal", "constant.builtin"],
     ],
   );
@@ -424,13 +469,28 @@ test("Versions in compilation conditions and availability checks use the number 
 #endif
 if #available(iOS 13.1, *) {}
 @available(macOS 12.0.1, *) func f() {}`)
-      .filter(({ node }) => node.type === "version")
-      .map(({ node, name }) => [node.text, name]),
+      .filter(
+        ({ node, name }) =>
+          node.parent?.type === "version" && name === "number",
+      )
+      .map(({ node }) => node.text),
     [
-      ["6.4.1", "number"],
-      ["1.2", "number"],
-      ["13.1", "number"],
-      ["12.0.1", "number"],
+      "6",
+      ".",
+      "4",
+      ".",
+      "1",
+      "1",
+      ".",
+      "2",
+      "13",
+      ".",
+      "1",
+      "12",
+      ".",
+      "0",
+      ".",
+      "1",
     ],
   );
 });
@@ -529,6 +589,26 @@ let (h: i, j) = k`)
   );
 });
 
+test("Case patterns highlight bound self as a variable and references as builtins", () => {
+  assert.deepEqual(
+    finalCaptures(`if case let (self, a) = pair { use(self) }
+for case var .some(self) in values {}
+switch pair {
+case (self?, let a): break
+case let (self as T, a): break
+case let (self.value, b): break
+}`).filter(([text]) => text === "self"),
+    [
+      ["self", "variable"],
+      ["self", "variable.builtin"],
+      ["self", "variable"],
+      ["self", "variable.builtin"],
+      ["self", "variable"],
+      ["self", "variable.builtin"],
+    ],
+  );
+});
+
 test("Case keywords distinguish branches and conditions from declarations and loops", () => {
   assert.deepEqual(
     finalCaptures(`enum A { case b }
@@ -575,17 +655,23 @@ test("Regex introducers, separators and condition operators have separate captur
       ["&", "punctuation.special"],
       ["?", "punctuation.special"],
       [">=", "operator"],
-      ["1.2", "number"],
+      ["1", "number"],
+      [".", "punctuation.delimiter"],
+      ["2", "number"],
       ["?C", "punctuation.special"],
       ["1", "number"],
       ["?", "punctuation.special"],
       ["{", "punctuation.bracket"],
       ["}", "punctuation.bracket"],
       ["*", "punctuation.special"],
-      ["*MARK", "punctuation.special"],
+      ["*", "punctuation.special"],
+      ["MARK", "punctuation.special"],
       [":", "punctuation.delimiter"],
-      ["?~", "punctuation.special"],
-      ["?~|", "punctuation.special"],
+      ["?", "punctuation.special"],
+      ["~", "punctuation.special"],
+      ["?", "punctuation.special"],
+      ["~", "punctuation.special"],
+      ["|", "punctuation.delimiter"],
       ["|", "punctuation.delimiter"],
       ["*", "punctuation.special"],
       ["pla", "keyword"],

@@ -1,93 +1,252 @@
-(identifier) @variable
+[
+  (identifier
+    !text) @variable
+  (identifier
+    (identifier_text) @variable)
+]
+
+(identifier
+  "`" @punctuation.delimiter)
 
 (operator_name) @operator
 
 (module_selector
-  name: (identifier) @module)
+  name: [
+    (identifier
+      !text) @module
+    (identifier
+      (identifier_text) @module)
+  ])
 
 (type_identifier
-  name: (identifier) @type)
+  name: [
+    (identifier
+      !text) @type
+    (identifier
+      (identifier_text) @type)
+  ])
 
 [
   (struct_declaration
-    name: (identifier) @type.definition)
+    name: [
+      (identifier
+        !text) @type.definition
+      (identifier
+        (identifier_text) @type.definition)
+    ])
   (class_declaration
-    name: (identifier) @type.definition)
+    name: [
+      (identifier
+        !text) @type.definition
+      (identifier
+        (identifier_text) @type.definition)
+    ])
   (enum_declaration
-    name: (identifier) @type.definition)
+    name: [
+      (identifier
+        !text) @type.definition
+      (identifier
+        (identifier_text) @type.definition)
+    ])
   (actor_declaration
-    name: (identifier) @type.definition)
+    name: [
+      (identifier
+        !text) @type.definition
+      (identifier
+        (identifier_text) @type.definition)
+    ])
   (protocol_declaration
-    name: (identifier) @type.definition)
+    name: [
+      (identifier
+        !text) @type.definition
+      (identifier
+        (identifier_text) @type.definition)
+    ])
   (typealias_declaration
-    name: (identifier) @type.definition)
+    name: [
+      (identifier
+        !text) @type.definition
+      (identifier
+        (identifier_text) @type.definition)
+    ])
   (associatedtype_declaration
-    name: (identifier) @type.definition)
+    name: [
+      (identifier
+        !text) @type.definition
+      (identifier
+        (identifier_text) @type.definition)
+    ])
   (generic_parameter
-    name: (identifier) @type.definition)
+    name: [
+      (identifier
+        !text) @type.definition
+      (identifier
+        (identifier_text) @type.definition)
+    ])
 ]
 
 (function_declaration
   name: [
-    (identifier)
-    (operator_name)
-  ] @function)
+    (identifier
+      !text) @function
+    (identifier
+      (identifier_text) @function)
+  ])
+
+(_
+  member: (function_declaration
+    name: [
+      (identifier
+        !text) @function.method
+      (identifier
+        (identifier_text) @function.method)
+    ]))
 
 (macro_declaration
-  name: (identifier) @function.macro)
+  name: [
+    (identifier
+      !text) @function.macro
+    (identifier
+      (identifier_text) @function.macro)
+  ])
 
 (macro_expansion
-  name: (identifier) @function.macro)
+  name: [
+    (identifier
+      !text) @function.macro
+    (identifier
+      (identifier_text) @function.macro)
+  ])
 
 (member_expression
-  member: (identifier) @variable.member)
+  member: [
+    (identifier
+      !text) @variable.member
+    (identifier
+      (identifier_text) @variable.member)
+  ])
 
 (implicit_member_expression
-  member: (identifier) @variable.member)
+  member: [
+    (identifier
+      !text) @variable.member
+    (identifier
+      (identifier_text) @variable.member)
+  ])
 
 (attribute
   name: (type_identifier
-    name: (identifier) @attribute))
+    name: [
+      (identifier
+        !text) @attribute
+      (identifier
+        (identifier_text) @attribute)
+    ]))
 
 (attribute
   name: (qualified_type
     member: (type_identifier
-      name: (identifier) @attribute)))
+      name: [
+        (identifier
+          !text) @attribute
+        (identifier
+          (identifier_text) @attribute)
+      ])))
 
 (_
   function: [
-    (identifier) @function.call
+    [
+      (identifier
+        !text) @function.call
+      (identifier
+        (identifier_text) @function.call)
+    ]
     (module_qualified_name
-      name: (identifier) @function.call)
+      name: [
+        (identifier
+          !text) @function.call
+        (identifier
+          (identifier_text) @function.call)
+      ])
     (_
-      member: (identifier) @function.method.call)
+      member: [
+        (identifier
+          !text) @function.method.call
+        (identifier
+          (identifier_text) @function.method.call)
+      ])
     (specialized_expression
       base: [
-        (identifier) @function.call
+        [
+          (identifier
+            !text) @function.call
+          (identifier
+            (identifier_text) @function.call)
+        ]
         (module_qualified_name
-          name: (identifier) @function.call)
+          name: [
+            (identifier
+              !text) @function.call
+            (identifier
+              (identifier_text) @function.call)
+          ])
         (_
-          member: (identifier) @function.method.call)
+          member: [
+            (identifier
+              !text) @function.method.call
+            (identifier
+              (identifier_text) @function.method.call)
+          ])
       ])
   ])
 
 (parameter
-  (identifier) @variable.parameter)
+  [
+    (identifier
+      !text) @variable.parameter
+    (identifier
+      (identifier_text) @variable.parameter)
+  ])
 
 (closure_parameter
-  (identifier) @variable.parameter)
+  [
+    (identifier
+      !text) @variable.parameter
+    (identifier
+      (identifier_text) @variable.parameter)
+  ])
 
 (closure_signature
-  (identifier) @variable.parameter)
+  [
+    (identifier
+      !text) @variable.parameter
+    (identifier
+      (identifier_text) @variable.parameter)
+  ])
 
 (accessor_declaration
-  (identifier) @variable.parameter)
+  [
+    (identifier
+      !text) @variable.parameter
+    (identifier
+      (identifier_text) @variable.parameter)
+  ])
 
 (_
-  label: (identifier) @label)
+  label: [
+    (identifier
+      !text) @label
+    (identifier
+      (identifier_text) @label)
+  ])
 
 (string_interpolation
-  (identifier) @label
+  [
+    (identifier
+      !text) @label
+    (identifier
+      (identifier_text) @label)
+  ]
   ":")
 
 [
@@ -99,22 +258,37 @@
   (regex_comment_content)
 ] @comment
 
-[
-  (regex_count)
-  (regex_version)
-] @number
+(regex_count) @number
+
+(regex_version
+  "." @punctuation.delimiter)
 
 (regex_subpattern
-  (regex_reference_number) @number)
+  (regex_reference_number
+    !sign) @number)
 
 (regex_backreference
   [
     "\\"
-    (regex_reference_number)
+    (regex_reference_number
+      !sign)
   ] @string.special.symbol)
 
 (regex_conditional
-  (regex_reference_number) @string.special.symbol)
+  (regex_reference_number
+    !sign) @string.special.symbol)
+
+(regex_reference_number
+  [
+    "+"
+    "-"
+  ] @operator)
+
+(regex_recursion_level
+  [
+    "+"
+    "-"
+  ] @operator)
 
 (regex_backreference
   [
@@ -159,13 +333,23 @@
 (regex_directive
   [
     "*"
-    "*MARK"
+    "MARK"
+    "ACCEPT"
+    "FAIL"
+    "F"
+    "COMMIT"
+    "PRUNE"
+    "SKIP"
+    "THEN"
   ] @punctuation.special)
+
+(regex_global_option
+  "*" @punctuation.special)
 
 (regex_absent_function
   [
-    "?~"
-    "?~|"
+    "?"
+    "~"
   ] @punctuation.special)
 
 (regex_absent_function
@@ -229,6 +413,8 @@
     "\\o"
     "\\N"
     "\\c"
+    "\\C-"
+    "\\M-"
     "U+"
     (regex_character_name)
     (regex_octal_digits)
@@ -388,7 +574,11 @@
     (hex_digits)
   ] @number)
 
-(version) @number
+(version
+  [
+    (decimal_digits)
+    "."
+  ] @number)
 
 (floating_point_literal
   [
@@ -431,6 +621,9 @@
   "in"
   "where"
   "case"
+  "break"
+  "continue"
+  (fallthrough_statement)
 ] @keyword
 
 [
@@ -497,13 +690,14 @@
   "for"
   "while"
   "repeat"
-  "break"
-  "continue"
 ] @keyword.repeat
+
+(for_statement
+  "in" @keyword.repeat)
 
 [
   "return"
-  (fallthrough_statement)
+  "yield"
 ] @keyword.return
 
 [
@@ -521,7 +715,6 @@
 [
   "async"
   "await"
-  "yield"
 ] @keyword.coroutine
 
 [
@@ -667,23 +860,53 @@
   member: [
     (constant_declaration
       (pattern_binding
-        pattern: (identifier) @variable.member))
+        pattern: [
+          (identifier
+            !text) @variable.member
+          (identifier
+            (identifier_text) @variable.member)
+        ]))
     (variable_declaration
       (pattern_binding
-        pattern: (identifier) @variable.member))
+        pattern: [
+          (identifier
+            !text) @variable.member
+          (identifier
+            (identifier_text) @variable.member)
+        ]))
   ])
 
 (enum_case
-  name: (identifier) @constant)
+  name: [
+    (identifier
+      !text) @constant
+    (identifier
+      (identifier_text) @constant)
+  ])
 
 (key_path_component
-  (identifier) @variable.member)
+  [
+    (identifier
+      !text) @variable.member
+    (identifier
+      (identifier_text) @variable.member)
+  ])
 
 (postfix_member_suffix
-  member: (identifier) @variable.member)
+  member: [
+    (identifier
+      !text) @variable.member
+    (identifier
+      (identifier_text) @variable.member)
+  ])
 
 (postfix_member_suffix
-  member: (identifier) @function.method.call
+  member: [
+    (identifier
+      !text) @function.method.call
+    (identifier
+      (identifier_text) @function.method.call)
+  ]
   .
   [
     (generic_argument_clause)
@@ -697,7 +920,12 @@
   ])
 
 (argument_label
-  (identifier) @label)
+  [
+    (identifier
+      !text) @label
+    (identifier
+      (identifier_text) @label)
+  ])
 
 (discard_statement
   "discard" @keyword)

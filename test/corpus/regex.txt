@@ -3,6 +3,7 @@ Alternation contains a quantified character class inside its left group
 ==================
 /([a-z]+)|[0-9]/
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -34,6 +35,7 @@ An unresolved named backreference retains its reference name
 ==================
 #/\k<unknown>/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -50,11 +52,14 @@ A group needs a closing parenthesis inside a closed literal
 #/(abc/#
 ---
 
+
+
 ==================
 A trailing hyphen remains a class character
 ==================
 /[a-]/
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -73,9 +78,11 @@ An extended literal owns ignored whitespace and a line comment in its pattern
   a+ # comment
 /#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
+    (regex_whitespace)
     pattern: (regex_pattern
       body: (regex_sequence
         (regex_whitespace)
@@ -93,6 +100,7 @@ A scoped option changes whitespace inside a class range
 ==================
 #/(?x:[a - c]) /#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -122,6 +130,8 @@ A class rejects an escape reserved for a newline sequence outside classes
 #/[\R]/#
 ---
 
+
+
 ==================
 An empty set operand is a syntax error
 :error
@@ -129,12 +139,15 @@ An empty set operand is a syntax error
 #/[--]/#
 ---
 
+
+
 ==================
 Option scope, named references, conditional branches and callouts
 ==================
 let r = #/(*UTF)(?x)(?<part>a+)\k<other>(?(<part>)b|c)(?C17)/#
 
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -182,6 +195,7 @@ A lazy bounded quantifier owns an intersection of character sets
 let r = #/[[a-z]&&[^aeiou]]{2,4}?/#
 
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -217,6 +231,7 @@ A significant space is quantified and an escaped brace is a single escape
 ==================
 #/a +\{/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -235,6 +250,7 @@ Extended class whitespace and a colon without a POSIX terminator remain distinct
 #/(?x:[ a b ])/#
 let r = #/[:x]/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -273,6 +289,7 @@ Unicode scalar lists and octal scalar escapes remain single escapes
 ==================
 #/\u{41 1F600}[\o{101}]/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -295,12 +312,16 @@ A surrogate code point cannot be a Unicode scalar escape
 #/\u{d800}/#
 ---
 
+
+
 ==================
 A named capture ends immediately after the reference name
 :error
 ==================
 #/(?<part >a)/#
 ---
+
+
 
 ==================
 Escaping a physical newline cannot extend a single-line regex
@@ -310,6 +331,8 @@ Escaping a physical newline cannot extend a single-line regex
 b/#
 ---
 
+
+
 ==================
 The complete reserved interpolation spelling is rejected outside a character class
 :error
@@ -317,11 +340,14 @@ The complete reserved interpolation spelling is rejected outside a character cla
 #/a<{(code)}>b/#
 ---
 
+
+
 ==================
 Scoped extended options use Swift matching flags and retain the group body
 ==================
 #/(?i-:x)(?x:[ a ])/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -354,6 +380,7 @@ Quoted and class literal angles survive the reserved interpolation spelling
 ==================
 #/[<{}>]\Q<{sample}>\E<{x/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -388,6 +415,8 @@ An escaped slash cannot terminate the reserved interpolation spelling
 /<{a\/b}>/
 ---
 
+
+
 ==================
 An escaped line break can precede the standalone multiline closing delimiter
 ==================
@@ -395,12 +424,13 @@ An escaped line break can precede the standalone multiline closing delimiter
 a\
 /#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
+    (regex_whitespace)
     pattern: (regex_pattern
       body: (regex_sequence
-        (regex_whitespace)
         (regex_character)
         (regex_escape)))
     (regex_close)))
@@ -410,6 +440,7 @@ Braced quantifiers keep whitespace around their bounds in ordinary mode
 ==================
 #/a{ 2, 4 }?/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -430,6 +461,7 @@ An extended quantifier allows whitespace before its reluctant suffix
 ==================
 #/(?x)a + ? b/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -453,12 +485,16 @@ A comment separates a regex atom from a quantifier
 #/a(?#note)+/#
 ---
 
+
+
 ==================
 A direct anchor cannot be quantified
 :error
 ==================
 #/^+/#
 ---
+
+
 
 ==================
 A quoted sequence cannot be quantified
@@ -467,12 +503,16 @@ A quoted sequence cannot be quantified
 #/\Qab\E+/#
 ---
 
+
+
 ==================
 A lookahead cannot be quantified
 :error
 ==================
 #/(?=a)*/#
 ---
+
+
 
 ==================
 Ignored whitespace cannot form a class intersection operand
@@ -481,6 +521,8 @@ Ignored whitespace cannot form a class intersection operand
 #/(?x)[a&& ]/#
 ---
 
+
+
 ==================
 The Unicode scalar semantic option cannot be removed
 :error
@@ -488,11 +530,14 @@ The Unicode scalar semantic option cannot be removed
 #/(?-u:a)/#
 ---
 
+
+
 ==================
 Literal hyphens can precede and follow a completed range
 ==================
 #/[-a-b-c]/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -513,6 +558,7 @@ Class escapes accept a trailing hyphen before intersection and set subtraction
 ==================
 #/[\d-&&\w--\s]/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -535,6 +581,7 @@ Single character and numeric scalar escapes retain their range fields
 ==================
 #/[\n-\u{ 41 }\N{U+0042}-Z]/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -559,6 +606,7 @@ Descending bounds and large counts retain their source structure
 ==================
 #/[z-a]a{2,1}b{999999999999999999999999}/#
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -587,12 +635,16 @@ A digit class cannot end a character range
 #/[a-\d]/#
 ---
 
+
+
 ==================
 A digit class cannot start a character range
 :error
 ==================
 #/[\d-a]/#
 ---
+
+
 
 ==================
 Ignored whitespace does not turn a class escape into a range endpoint
@@ -601,12 +653,16 @@ Ignored whitespace does not turn a class escape into a range endpoint
 #/(?x)[a - \v]/#
 ---
 
+
+
 ==================
 A Unicode property cannot start a character range
 :error
 ==================
 #/[\p{L}-a]/#
 ---
+
+
 
 ==================
 A POSIX property cannot start a character range
@@ -615,12 +671,16 @@ A POSIX property cannot start a character range
 #/[[:digit:]-a]/#
 ---
 
+
+
 ==================
 A nested class cannot start a character range
 :error
 ==================
 #/[[ab]-c]/#
 ---
+
+
 
 ==================
 A quoted sequence cannot start a character range
@@ -629,12 +689,16 @@ A quoted sequence cannot start a character range
 #/[\Qa\E-z]/#
 ---
 
+
+
 ==================
 A single hyphen after a range cannot subtract a nested class
 :error
 ==================
 #/[a-b-[c]]/#
 ---
+
+
 
 ==================
 A named character cannot replace a numeric scalar at a range endpoint
@@ -643,12 +707,16 @@ A named character cannot replace a numeric scalar at a range endpoint
 #/[a-\N{SPACE}]/#
 ---
 
+
+
 ==================
 A bare non-newline escape is unavailable at the end of a class range
 :error
 ==================
 #/[a-\N]/#
 ---
+
+
 
 ==================
 A Unicode scalar list is forbidden in a character class
@@ -657,12 +725,15 @@ A Unicode scalar list is forbidden in a character class
 #/[\u{41 42}]/#
 ---
 
+
+
 ==================
 Conditions are references, recursion checks or groups
 ==================
 /(?(<1>)a|b)(?(R1)a)(?(a|b)c)(?(?=a)b)/
 
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -720,6 +791,7 @@ Absent functions separate the absent pattern from the expression
 #/(?~a|b)(?~|a)(?~|a|b)(?~|)/#
 
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -759,12 +831,15 @@ An absent function has at most two expressions
 
 ---
 
+
+
 ==================
 A property separates its name from its value
 ==================
 #/\p{Script = Latin}[[:^gc=Lu:]]/#
 
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -786,6 +861,7 @@ A bracket and colon without a property end start a class
 #/[[:a\:]][:a=b=c:]/#
 
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -815,6 +891,7 @@ A literal character includes its combining marks
 #/❤️+[👍🏽]/#
 
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -834,6 +911,7 @@ Empty options, empty character names and code units are single elements
 #/(?)\N{}\C/#
 
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -852,12 +930,69 @@ Only the accept directive can be quantified
 
 ---
 
+
+
+==================
+Callout directions have their own ranges after the contents or tag
+:cst
+==================
+#/(?{a}X)(?{b}[t]<)(?{c}>)/#
+---
+
+0:0  - 0:28   source_file
+0:0  - 0:28     regex_literal
+0:0  - 0:2        regex_open `#/`
+0:2  - 0:26       pattern: regex_pattern
+0:2  - 0:26         body: regex_sequence
+0:2  - 0:9            regex_callout
+0:2  - 0:3              opening: regex_group_open `(`
+0:3  - 0:4              "?"
+0:4  - 0:7              regex_callout_contents
+0:4  - 0:5                "{"
+0:5  - 0:6                regex_callout_text `a`
+0:6  - 0:7                "}"
+0:7  - 0:8              "X"
+0:8  - 0:9              closing: regex_group_close `)`
+0:9  - 0:19           regex_callout
+0:9  - 0:10             opening: regex_group_open `(`
+0:10 - 0:11             "?"
+0:11 - 0:14             regex_callout_contents
+0:11 - 0:12               "{"
+0:12 - 0:13               regex_callout_text `b`
+0:13 - 0:14               "}"
+0:14 - 0:17             regex_callout_tag
+0:14 - 0:15               "["
+0:15 - 0:16               name: regex_reference_name `t`
+0:16 - 0:17               "]"
+0:17 - 0:18             "<"
+0:18 - 0:19             closing: regex_group_close `)`
+0:19 - 0:26           regex_callout
+0:19 - 0:20             opening: regex_group_open `(`
+0:20 - 0:21             "?"
+0:21 - 0:24             regex_callout_contents
+0:21 - 0:22               "{"
+0:22 - 0:23               regex_callout_text `c`
+0:23 - 0:24               "}"
+0:24 - 0:25             ">"
+0:25 - 0:26             closing: regex_group_close `)`
+0:26 - 0:28       regex_close `/#`
+
+==================
+A callout direction must immediately follow the tag
+:error
+==================
+#/(?{a}[t] X)/#
+---
+
+
+
 ==================
 Names and arguments can contain a slash that does not end the literal
 ==================
 #/(*ACCEPT:a/b)?(?C'a/b')(*c{a/b})/#
 
 ---
+
 (source_file
   (regex_literal
     (regex_open)
@@ -871,7 +1006,8 @@ Names and arguments can contain a slash that does not end the literal
           quantifier: (regex_quantifier))
         (regex_callout
           opening: (regex_group_open)
-          (regex_callout_string)
+          (regex_callout_string
+            (regex_callout_text))
           closing: (regex_group_close))
         (regex_callout
           opening: (regex_group_open)

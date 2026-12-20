@@ -5,6 +5,7 @@ let q = a / b
 let r = /a/
 let s = q / b
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -36,6 +37,7 @@ Nested block comments and raw string interpolation
 /* outer /* inner */ tail */
 let s = #"v=\#("x")"#
 ---
+
 (source_file
   (block_comment
     (comment_text)
@@ -63,6 +65,7 @@ Extended regex delimiter keeps an internal slash
 ==================
 let r = ##/a/b/##
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -84,11 +87,14 @@ let text = """
 abc"""
 ---
 
+
+
 ==================
 A labeled interpolation argument is parsed as Swift
 ==================
 "\(n, radix: 16)"
 ---
+
 (source_file
   (string_literal
     (string_open)
@@ -112,6 +118,8 @@ let text = """
   """
 ---
 
+
+
 ==================
 A whitespace-only string line participates in indentation matching
 :error
@@ -120,6 +128,8 @@ let text = """
 	
   """
 ---
+
+
 
 ==================
 An empty line and an interpolation retain a shared multiline indentation
@@ -130,6 +140,7 @@ let text = """
     detail
   """
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -154,12 +165,16 @@ let text = """
   """
 ---
 
+
+
 ==================
 Unicode escapes require scalar values
 :error
 ==================
 let text = "\u{D800}"
 ---
+
+
 
 ==================
 A bare regex cannot start with unescaped space
@@ -168,12 +183,16 @@ A bare regex cannot start with unescaped space
 let r = / abc/
 ---
 
+
+
 ==================
 A hexadecimal fraction needs its binary exponent
 :error
 ==================
 let amount = 0x1.2
 ---
+
+
 
 ==================
 Hexadecimal floats, hexadecimal integers and member access remain distinct
@@ -182,6 +201,7 @@ let amount = 0x1.facep2
 let member = 0x1.face
 let index = (0x1).0
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -213,6 +233,7 @@ String interpolation can be empty or end in an argument comma
 ==================
 let text = "\()\(n,)"
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -237,6 +258,8 @@ A literal tab is rejected in a single-line extended string
 let text = #"a	b"#
 ---
 
+
+
 ==================
 Single-line interpolation cannot cross a line comment
 :error
@@ -245,6 +268,8 @@ let s = "\(// note
 1)"
 ---
 
+
+
 ==================
 Block comments cannot hide a newline in single-line interpolation
 :error
@@ -252,6 +277,8 @@ Block comments cannot hide a newline in single-line interpolation
 let s = "\(1 /*
 */)"
 ---
+
+
 
 ==================
 Multiline interpolation checks indentation inside a call
@@ -263,6 +290,8 @@ let s = """
   """
 ---
 
+
+
 ==================
 Nested string indentation must also satisfy the enclosing string
 :error
@@ -273,6 +302,8 @@ let s = """
  """)
   """
 ---
+
+
 
 ==================
 A regex inside interpolation shares the enclosing indentation requirement
@@ -286,6 +317,8 @@ b
   """
 ---
 
+
+
 ==================
 A nested multiline string owns its newlines inside single-line interpolation
 ==================
@@ -293,6 +326,7 @@ A nested multiline string owns its newlines inside single-line interpolation
 x
 """)"
 ---
+
 (source_file
   (string_literal
     (string_open)
@@ -313,6 +347,8 @@ A numeric literal cannot directly take a tuple index
 let amount = 1.2.3
 ---
 
+
+
 ==================
 Numeric components retain radix, separators and exponent signs
 :cst
@@ -323,6 +359,7 @@ Numeric components retain radix, separators and exponent signs
 12.3_4E-56
 0x1p+2
 ---
+
 0:0  - 4:6    source_file
 0:0  - 0:4      integer_literal
 0:0  - 0:2        "0b"
@@ -362,12 +399,16 @@ A radix prefix requires a digit before underscores
 let n = 0x_FF
 ---
 
+
+
 ==================
 A block comment cannot split a radix prefix from its digits
 :error
 ==================
 let n = 0b/*gap*/10
 ---
+
+
 
 ==================
 An exponent sign must touch the first digit
@@ -376,6 +417,8 @@ An exponent sign must touch the first digit
 let n = 1e+/*gap*/2
 ---
 
+
+
 ==================
 A hexadecimal exponent cannot begin with an underscore
 :error
@@ -383,11 +426,14 @@ A hexadecimal exponent cannot begin with an underscore
 let n = 0x1p_2
 ---
 
+
+
 ==================
 Quotes after a hash delimiter open a single-line string unless a newline follows
 ==================
 let s = [#"""#, #"""a"""#, ##"""#a"##]
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -412,6 +458,7 @@ A slash that starts a comment cannot close a bare regex
 let a = /b//c/
 let d = /e/*f*/
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -435,6 +482,7 @@ A parenthesis after a nested character class belongs to the outer class
 ==================
 let r = /[[a])]/
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -456,6 +504,7 @@ A space after an escaped backslash can end a bare regex
 ==================
 let r = /a\\ /
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -476,12 +525,16 @@ A multiline string cannot start on the line of its opening quotes
 let s = """a"""
 ---
 
+
+
 ==================
 A trailing separator does not continue the integer through a comment
 :error
 ==================
 let x = 1_/* gap */23
 ---
+
+
 
 ==================
 Hexadecimal runs cannot join across a comment after an underscore

@@ -4,6 +4,7 @@ An else on the following line belongs to the preceding if
 if ok { run() }
 else { stop() }
 ---
+
 (source_file
   (if_statement
     conditions: (condition_list
@@ -26,6 +27,7 @@ let x = 1
 let y = 2
 #endif
 ---
+
 (source_file
   (conditional_compilation_block
     (if_directive
@@ -53,6 +55,7 @@ let ready = true
 let older = 1
 #endif
 ---
+
 (source_file
   (conditional_compilation_block
     (if_directive
@@ -62,7 +65,8 @@ let older = 1
           (argument
             value: (prefix_expression
               operator: (prefix_operator)
-              operand: (version)))))
+              operand: (version
+                (decimal_digits))))))
       (inactive_code))
     (elseif_directive
       condition: (call_expression
@@ -71,7 +75,10 @@ let older = 1
           (argument
             value: (prefix_expression
               operator: (prefix_operator)
-              operand: (version)))))
+              operand: (version
+                (decimal_digits)
+                (decimal_digits)
+                (decimal_digits))))))
       (constant_declaration
         (pattern_binding
           pattern: (identifier)
@@ -87,6 +94,7 @@ case .some(let y) where y > 0: print(y)
 default: break
 }
 ---
+
 (source_file
   (switch_expression
     value: (identifier)
@@ -123,6 +131,7 @@ let v = source
 #endif
 
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -146,6 +155,7 @@ A discard statement retains its operand
 ==================
 struct Token: ~Copyable { consuming func finish() { discard self } }
 ---
+
 (source_file
   (struct_declaration
     name: (identifier)
@@ -167,6 +177,7 @@ Tuple case elements retain nested bindings and optional enum cases
 ==================
 if case (.some(let value)?, _) = pair { use(value) }
 ---
+
 (source_file
   (if_statement
     conditions: (condition_list
@@ -197,6 +208,7 @@ repeat { work() } // again
 while pending
 if let self { use(self) }
 ---
+
 (source_file
   (repeat_while_statement
     body: (code_block
@@ -223,6 +235,7 @@ A multiline block comment separates two declarations
 let x = 1 /* first
 second */let y = 2
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -243,6 +256,8 @@ A switch case needs a body
 ==================
 switch kind { case .first: case .second: break }
 ---
+
+
 
 ==================
 Conditional enum members and nested switch cases stay in their branch
@@ -266,6 +281,7 @@ default: break
 #endif
 }
 ---
+
 (source_file
   (enum_declaration
     name: (identifier)
@@ -311,6 +327,8 @@ return 1
 }
 ---
 
+
+
 ==================
 A file header precedes statements with a semicolon on the next line
 ==================
@@ -318,6 +336,7 @@ A file header precedes statements with a semicolon on the next line
 f()
 ; g()
 ---
+
 (source_file
   (shebang
     (comment_text))
@@ -336,11 +355,14 @@ A comment before a shebang prevents header recognition
 #!/usr/bin/swift
 ---
 
+
+
 ==================
 A case condition separates an expression pattern from the matched value
 ==================
 if case 1 = n { x = n }
 ---
+
 (source_file
   (if_statement
     conditions: (condition_list
@@ -366,6 +388,7 @@ for item in items
 switch value
 { default: break }
 ---
+
 (source_file
   (if_statement
     conditions: (condition_list
@@ -401,6 +424,7 @@ A catch clause can guard the implicit error binding
 do {} catch where flag
 {}
 ---
+
 (source_file
   (do_statement
     body: (code_block)
@@ -416,6 +440,7 @@ case Foo<A>.Bar.baz(let n??): break
 case a < b: break
 }
 ---
+
 (source_file
   (switch_expression
     value: (identifier)
@@ -452,6 +477,7 @@ Directive prefixes do not split longer macro names
 #ifEnabled()
 #sourceLocationInfo
 ---
+
 (source_file
   (macro_expansion
     name: (identifier)
@@ -466,12 +492,16 @@ A stray conditional terminator is not a macro expansion
 #endif
 ---
 
+
+
 ==================
 A macro name must be adjacent to its pound sign
 :error
 ==================
 # foo()
 ---
+
+
 
 ==================
 A conditional postfix block must start on a new line
@@ -482,12 +512,15 @@ source #if DEBUG
 #endif
 ---
 
+
+
 ==================
 A loop pattern can declare a whole tuple or one element as a variable
 ==================
 for var (a, _) in b {}
 for (c: var d, e) in f {}
 ---
+
 (source_file
   (for_statement
     (value_binding_pattern
@@ -514,6 +547,7 @@ A case condition takes a type annotation and a bound name needs no value
 ==================
 if case let a: A = b, case var c {}
 ---
+
 (source_file
   (if_statement
     conditions: (condition_list
@@ -541,6 +575,7 @@ func g() {
   let a = b
 }
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
@@ -567,6 +602,7 @@ func f() {
   { g }
 }
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
@@ -594,6 +630,7 @@ A block at the end of a condition line is the body despite a leading dot below i
 if a { b }
 .c { d }
 ---
+
 (source_file
   (if_statement
     conditions: (condition_list
@@ -611,6 +648,7 @@ Patterns in conditions can bind self
 ==================
 guard case let self? = a, let (self, b) = c else {}
 ---
+
 (source_file
   (guard_statement
     conditions: (condition_list
@@ -629,10 +667,53 @@ guard case let self? = a, let (self, b) = c else {}
     body: (code_block)))
 
 ==================
+An outer binding covers self in a tuple but a sibling binding does not
+==================
+switch pair {
+case let (self, a): break
+case (self, let a): break
+case (self?, let a): break
+}
+---
+
+(source_file
+  (switch_expression
+    value: (identifier)
+    (switch_case
+      (case_item
+        pattern: (value_binding_pattern
+          (tuple_pattern
+            (tuple_pattern_element
+              pattern: (identifier))
+            (tuple_pattern_element
+              pattern: (identifier)))))
+      (break_statement))
+    (switch_case
+      (case_item
+        pattern: (tuple_pattern
+          (tuple_pattern_element
+            pattern: (self_expression))
+          (tuple_pattern_element
+            pattern: (value_binding_pattern
+              (identifier)))))
+      (break_statement))
+    (switch_case
+      (case_item
+        pattern: (tuple_pattern
+          (tuple_pattern_element
+            pattern: (optional_pattern
+              (self_expression)))
+          (tuple_pattern_element
+            pattern: (value_binding_pattern
+              (identifier)))))
+      (break_statement))))
+
+==================
 A catch clause can omit the pattern of any item
 ==================
 do {} catch let a, where b {}
 ---
+
 (source_file
   (do_statement
     body: (code_block)
@@ -644,10 +725,42 @@ do {} catch let a, where b {}
       body: (code_block))))
 
 ==================
-A cast applies to a whole case pattern
+A leading binding encloses the cast unless parentheses end the binding first
+==================
+switch value {
+case let x as T: break
+case (let x) as T: break
+}
+---
+
+(source_file
+  (switch_expression
+    value: (identifier)
+    (switch_case
+      (case_item
+        pattern: (value_binding_pattern
+          (type_casting_pattern
+            (identifier)
+            (type_identifier
+              name: (identifier)))))
+      (break_statement))
+    (switch_case
+      (case_item
+        pattern: (type_casting_pattern
+          (tuple_pattern
+            (tuple_pattern_element
+              pattern: (value_binding_pattern
+                (identifier))))
+          (type_identifier
+            name: (identifier))))
+      (break_statement))))
+
+==================
+A cast applies to a whole tuple or enum case with an inner binding
 ==================
 switch x { case (let a, 1) as (A, B), .c(let a) as C: a }
 ---
+
 (source_file
   (switch_expression
     value: (identifier)
@@ -685,6 +798,7 @@ A bound case pattern can hold an expression or a type check
 ==================
 switch x { case let 1, let is A: a }
 ---
+
 (source_file
   (switch_expression
     value: (identifier)
@@ -705,6 +819,7 @@ A member after a question mark makes a case pattern an expression
 ==================
 switch x { case a?.b, c?: d }
 ---
+
 (source_file
   (switch_expression
     value: (identifier)

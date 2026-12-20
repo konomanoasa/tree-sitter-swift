@@ -43,7 +43,7 @@ restored_extended_regex_consumes_the_entire_closing_delimiter(void) {
       .eof = mock_eof
     }
   };
-  const bool valid[POSTFIX_OPERATOR + 1] = {[REGEX_CLOSE] = true};
+  const bool valid[TOKEN_COUNT] = {[REGEX_CLOSE] = true};
   assert(
     tree_sitter_swift_external_scanner_scan(&restored, &input.lexer, valid)
   );
@@ -73,7 +73,7 @@ static void full_state_round_trips_without_splitting_a_frame(void) {
       .eof = mock_eof
     }
   };
-  const bool valid[POSTFIX_OPERATOR + 1] = {[BLOCK_COMMENT_START] = true};
+  const bool valid[TOKEN_COUNT] = {[BLOCK_COMMENT_START] = true};
   assert(!scan_comment(&scanner, &comment.lexer, valid));
   assert(scanner.trivia == NO_TRIVIA);
   unsigned length =
@@ -102,7 +102,7 @@ static void a_location_setting_shares_the_literal_stack_budget(void) {
       .eof = mock_eof
     }
   };
-  const bool valid[POSTFIX_OPERATOR + 1] = {[LOCATION_CLOSE] = true};
+  const bool valid[TOKEN_COUNT] = {[LOCATION_CLOSE] = true};
   assert(
     tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid)
   );
@@ -169,6 +169,43 @@ nested_branches_restore_the_outer_match_and_share_the_byte_limit(void) {
   assert(!restored.bytes && !restored.levels);
 }
 
+static void
+a_line_break_keeps_its_trivia_within_the_recorded_indentation(void) {
+  static char source[TREE_SITTER_SERIALIZATION_BUFFER_SIZE * 8 + 3];
+  const bool valid[TOKEN_COUNT] = {[SAME_LINE] = true, [LINE_BREAK] = true};
+  for (unsigned spare = 0; spare < 2; ++spare) {
+    Scanner scanner = {0};
+    char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+    assert(push(&scanner, MULTILINE_STRING, 0));
+    scanner.stack[0].suspended = true;
+    unsigned indent =
+      (TREE_SITTER_SERIALIZATION_BUFFER_SIZE - scanner.bytes - spare) * 8;
+    source[0] = '\n';
+    memset(source + 1, ' ', indent);
+    source[indent + 1] = 'a';
+    source[indent + 2] = 0;
+    Input input = {
+      .source = source,
+      .lexer = {
+        .lookahead = '\n',
+        .advance = mock_advance,
+        .mark_end = mock_mark_end,
+        .eof = mock_eof
+      }
+    };
+    bool matched =
+      tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid);
+    assert(matched == (spare == 1));
+    if (!matched) continue;
+    assert(input.lexer.result_symbol == LINE_BREAK);
+    assert(scanner.trivia == AFTER_SPACE);
+    assert(
+      tree_sitter_swift_external_scanner_serialize(&scanner, bytes) ==
+      sizeof(bytes)
+    );
+  }
+}
+
 static void trivia_after_comments_and_slash_lookahead_round_trips(void) {
   for (Trivia trivia = AFTER_SPACE; trivia <= WHOLE_OPERATOR; ++trivia) {
     Scanner scanner = {0}, restored = {0};
@@ -217,7 +254,7 @@ static void a_word_is_read_past_the_character_that_ends_it(void) {
       .eof = mock_eof
     }
   };
-  const bool valid[POSTFIX_OPERATOR + 1] = {[RAW_IDENTIFIER] = true};
+  const bool valid[TOKEN_COUNT] = {[RAW_IDENTIFIER_OPEN] = true};
   assert(
     !tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid)
   );
@@ -225,7 +262,7 @@ static void a_word_is_read_past_the_character_that_ends_it(void) {
 }
 
 static void string_lookahead_stops_before_braces_and_interpolation(void) {
-  const bool valid[POSTFIX_OPERATOR + 1] = {
+  const bool valid[TOKEN_COUNT] = {
     [STRING_UNICODE_START] = true,
     [INTERPOLATION_START] = true
   };
@@ -264,7 +301,7 @@ static void block_comment_lookahead_keeps_the_next_operator_separated(void) {
       .eof = mock_eof
     },
   };
-  const bool valid[POSTFIX_OPERATOR + 1] = {[BLOCK_COMMENT_START] = true};
+  const bool valid[TOKEN_COUNT] = {[BLOCK_COMMENT_START] = true};
   assert(scan_comment(&scanner, &input.lexer, valid));
   assert(input.end == 1 && input.lexer.lookahead == '+');
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
@@ -283,6 +320,7 @@ int main(void) {
   nested_branches_restore_the_outer_match_and_share_the_byte_limit();
   restored_extended_regex_consumes_the_entire_closing_delimiter();
   full_state_round_trips_without_splitting_a_frame();
+  a_line_break_keeps_its_trivia_within_the_recorded_indentation();
   trivia_after_comments_and_slash_lookahead_round_trips();
   return 0;
 }

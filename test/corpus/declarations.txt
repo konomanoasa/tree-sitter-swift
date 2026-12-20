@@ -3,6 +3,7 @@ Empty Swift source
 ==================
 
 ---
+
 (source_file)
 
 ==================
@@ -12,6 +13,7 @@ _const let answer = 42
 func f(_const x: _const Int) -> _const Int { x }
 
 ---
+
 (source_file
   (constant_declaration
     (declaration_modifier)
@@ -42,6 +44,7 @@ Scoped imports select a single name or operator
 import func M::f
 import func Swift::+
 ---
+
 (source_file
   (import_declaration
     path: (import_path
@@ -60,6 +63,7 @@ Constant declarations own type annotations and initializers
 let n: Int = 1
 let s: Int = "x"
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -85,6 +89,7 @@ Generic function owns its signature and return statement
 ==================
 func id<T>(_ x: T) -> T { return x }
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
@@ -111,6 +116,8 @@ A bare reserved word cannot be a constant name
 let let = 1
 ---
 
+
+
 ==================
 A function declaration requires parameter type annotations
 :error
@@ -118,11 +125,14 @@ A function declaration requires parameter type annotations
 func f(x) {}
 ---
 
+
+
 ==================
 A macro declaration owns its external definition
 ==================
 macro M() = #externalMacro(module: "A", type: "B")
 ---
+
 (source_file
   (macro_declaration
     name: (identifier)
@@ -149,6 +159,7 @@ Contextual keywords remain available as binding names
 func f(let value: Int) { let open = value }
 
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
@@ -171,6 +182,7 @@ A borrowed parameter and noncopyable constraint retain their types
 func value<T: ~Copyable>(_ input: borrowing T) -> Int { 1 }
 
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
@@ -203,6 +215,7 @@ where T: P
 // body
 { x }
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
@@ -234,6 +247,7 @@ Qualified attributes and backticked names retain their source spelling
 ==================
 @Library.Mark func `two words`() {}
 ---
+
 (source_file
   (function_declaration
     (attribute
@@ -242,7 +256,8 @@ Qualified attributes and backticked names retain their source spelling
           name: (identifier))
         member: (type_identifier
           name: (identifier))))
-    name: (identifier)
+    name: (identifier
+      text: (identifier_text))
     parameters: (parameter_clause)
     body: (code_block)))
 
@@ -253,12 +268,16 @@ A raw identifier requires more than whitespace
 let `   ` = 1
 ---
 
+
+
 ==================
 A projected name is not a new binding
 :error
 ==================
 let $projected = 1
 ---
+
+
 
 ==================
 A protocol accessor requirement and an implemented accessor have different bodies
@@ -270,6 +289,7 @@ var item: Int { get set }
 }
 struct S { var item: Int { get { 1 } set {} } }
 ---
+
 (source_file
   (protocol_declaration
     name: (identifier)
@@ -309,6 +329,7 @@ Observers attach to the property and a regular trailing closure to its initializ
 var item = f { didSet {} }
 var value = f { get }
 ---
+
 (source_file
   (variable_declaration
     (pattern_binding
@@ -333,12 +354,16 @@ var count = 1
 { get }
 ---
 
+
+
 ==================
 An accessor implementation needs its getter body
 :error
 ==================
 struct S { var item: Int { get } }
 ---
+
+
 
 ==================
 A protocol getter cannot supply an implementation
@@ -347,11 +372,14 @@ A protocol getter cannot supply an implementation
 protocol P { var item: Int { get { 1 } } }
 ---
 
+
+
 ==================
 A borrowing getter is an accessor with a body
 ==================
 struct Box { var value: Int { borrow { return storage } } }
 ---
+
 (source_file
   (struct_declaration
     name: (identifier)
@@ -375,12 +403,16 @@ An initializer is a member declaration
 init() {}
 ---
 
+
+
 ==================
 A deinitializer cannot be declared at file scope
 :error
 ==================
 deinit {}
 ---
+
+
 
 ==================
 A subscript cannot be declared as a local function
@@ -389,12 +421,16 @@ A subscript cannot be declared as a local function
 func f() { subscript(i: Int) -> Int { i } }
 ---
 
+
+
 ==================
 An associated type belongs to a protocol
 :error
 ==================
 struct C { associatedtype Item }
 ---
+
+
 
 ==================
 Swift 6 mode rejects experimental yielding accessors
@@ -403,11 +439,14 @@ Swift 6 mode rejects experimental yielding accessors
 protocol P { var item: Int { yielding borrow } }
 ---
 
+
+
 ==================
 Dollar signs can continue a binding name and start a projected reference
 ==================
 let a$b: $T = $$x
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -424,12 +463,16 @@ Backticks do not permit a projected binding name
 let `$foo` = 1
 ---
 
+
+
 ==================
 A nonbreaking space cannot separate words in a backticked name
 :error
 ==================
 let `one two` = 1
 ---
+
+
 
 ==================
 A comment cannot supply whitespace on only one side of an initializer
@@ -438,12 +481,16 @@ A comment cannot supply whitespace on only one side of an initializer
 let x=/*note*/1
 ---
 
+
+
 ==================
 A compound operator cannot be split into an initializer and a unary sign
 :error
 ==================
 let x=-1
 ---
+
+
 
 ==================
 Protocol accessors cannot mix borrowing and setting
@@ -452,12 +499,16 @@ Protocol accessors cannot mix borrowing and setting
 protocol P { var x: Int { borrow set } }
 ---
 
+
+
 ==================
 A setter requires a readable property
 :error
 ==================
 struct A { var x: Int { set {} } }
 ---
+
+
 
 ==================
 A getter with effects cannot be paired with a setter
@@ -466,12 +517,16 @@ A getter with effects cannot be paired with a setter
 protocol P { var x: Int { get async set } }
 ---
 
+
+
 ==================
 A subscript cannot have property observers
 :error
 ==================
 struct V { subscript(i: Int) -> Int { didSet {} } }
 ---
+
+
 
 ==================
 An accessor cannot be repeated
@@ -480,12 +535,16 @@ An accessor cannot be repeated
 struct V { var x: Int { get {} get {} } }
 ---
 
+
+
 ==================
 A semicolon cannot separate property accessors
 :error
 ==================
 struct V { var x: Int { get {}; set {} } }
 ---
+
+
 
 ==================
 Protocol accessors keep reversed order and an effectful getter keeps its throws type
@@ -495,6 +554,7 @@ protocol P {
   var y: Int { get async throws(E) }
 }
 ---
+
 (source_file
   (protocol_declaration
     name: (identifier)
@@ -528,6 +588,7 @@ let x = f<Int>
 actor /* note */
 LongNominalTypeName {}
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -553,6 +614,7 @@ m() = #foo()
 async
 let n = f()
 ---
+
 (source_file
   (function_declaration
     (declaration_modifier)
@@ -580,12 +642,16 @@ actor
 MissingBody
 ---
 
+
+
 ==================
 Attributes precede declaration modifiers
 :error
 ==================
 public @A func f() {}
 ---
+
+
 
 ==================
 An attribute name must follow its at sign immediately
@@ -594,6 +660,8 @@ An attribute name must follow its at sign immediately
 @ A func f() {}
 ---
 
+
+
 ==================
 A comment cannot separate an attribute from its argument clause
 :error
@@ -601,12 +669,16 @@ A comment cannot separate an attribute from its argument clause
 @A/*gap*/(x) func f() {}
 ---
 
+
+
 ==================
 A setter access modifier cannot split its parentheses from the keyword
 :error
 ==================
 private (set) var x: Int
 ---
+
+
 
 ==================
 Read and modify accessors yield a single value with optional parentheses
@@ -618,6 +690,7 @@ var v: T {
   _modify { yield &x }
 }
 ---
+
 (source_file
   (variable_declaration
     (pattern_binding
@@ -659,6 +732,7 @@ yield (())
 #endif
 } }
 ---
+
 (source_file
   (variable_declaration
     (pattern_binding
@@ -688,6 +762,7 @@ var v: T { _read {
   : while ok { yield /x }
 } }
 ---
+
 (source_file
   (variable_declaration
     (pattern_binding
@@ -719,6 +794,7 @@ var v: T { _read {
   .foo()
 } }
 ---
+
 (source_file
   (variable_declaration
     (pattern_binding
@@ -749,12 +825,16 @@ A file-scope yield identifier cannot take an unparenthesized value
 yield value
 ---
 
+
+
 ==================
 An ordinary function cannot yield a value
 :error
 ==================
 func f() { yield x }
 ---
+
+
 
 ==================
 A nested function starts a new body inside a read accessor
@@ -763,12 +843,16 @@ A nested function starts a new body inside a read accessor
 var v: T { _read { func f() { yield x } } }
 ---
 
+
+
 ==================
 A closure body does not inherit yield from a read accessor
 :error
 ==================
 var v: T { _read { let f = { yield x } } }
 ---
+
+
 
 ==================
 A deferred body does not inherit yield from a modify accessor
@@ -777,12 +861,16 @@ A deferred body does not inherit yield from a modify accessor
 var v: T { get { return x } _modify { defer { yield &x } } }
 ---
 
+
+
 ==================
 Borrow accessors do not introduce yield statements
 :error
 ==================
 struct S { var v: T { borrow { yield x } } }
 ---
+
+
 
 ==================
 Mutate accessors do not introduce yield statements
@@ -791,12 +879,16 @@ Mutate accessors do not introduce yield statements
 struct S { var v: T { borrow { return x } mutate { yield &x } } }
 ---
 
+
+
 ==================
 A yield statement needs a value or a parenthesized list
 :error
 ==================
 var v: T { _read { yield } }
 ---
+
+
 
 ==================
 An attached ampersand cannot start the yielded operand
@@ -805,12 +897,16 @@ An attached ampersand cannot start the yielded operand
 var v: T { _read { yield&x } }
 ---
 
+
+
 ==================
 A yielded list cannot contain argument labels
 :error
 ==================
 var v: T { _read { yield(label: x) } }
 ---
+
+
 
 ==================
 A misplaced try cannot turn a yield statement into a call
@@ -819,6 +915,60 @@ A misplaced try cannot turn a yield statement into a call
 var v: T { _read { try yield(x) } }
 ---
 
+
+
+==================
+A newline after return separates a yield statement but keeps a call as the return value
+==================
+var v: T {
+  _read {
+    return
+    yield x
+  }
+  _modify {
+    return /* gap
+    */ yield &x
+  }
+}
+func f() {
+  return
+  yield(x)
+}
+---
+
+(source_file
+  (variable_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier))))
+    body: (accessor_block
+      (accessor_declaration
+        (code_block
+          (return_statement)
+          (yield_statement
+            (identifier))))
+      (accessor_declaration
+        (code_block
+          (return_statement)
+          (block_comment
+            (comment_text))
+          (yield_statement
+            (prefix_expression
+              operator: (prefix_operator)
+              operand: (identifier)))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause)
+    body: (code_block
+      (return_statement
+        (call_expression
+          function: (identifier)
+          arguments: (argument_clause
+            (argument
+              value: (identifier))))))))
+
 ==================
 A return statement must end before a yield statement
 :error
@@ -826,12 +976,27 @@ A return statement must end before a yield statement
 var v: T { _read { return yield(x) } }
 ---
 
+
+
+==================
+A module selector cannot turn a statement-leading yield into a module name
+:error
+==================
+var v: T { _read {
+  return
+  yield::f(x)
+} }
+---
+
+
+
 ==================
 Declaration access and setter access survive comments and line breaks
 ==================
 public /* export */
 private(set) var x: Int
 ---
+
 (source_file
   (variable_declaration
     (declaration_modifier)
@@ -855,6 +1020,7 @@ open(set) var value: Int { borrowing borrow { return stored } }
 #endif
 }
 ---
+
 (source_file
   (class_declaration
     name: (identifier)
@@ -887,6 +1053,7 @@ An attribute can qualify a modifier name and a type attribute can escape its arg
 @Module.open(x) var value: Int
 typealias F = @isolated(`any`) () -> Void
 ---
+
 (source_file
   (variable_declaration
     (attribute
@@ -910,7 +1077,8 @@ typealias F = @isolated(`any`) () -> Void
         name: (type_identifier
           name: (identifier))
         (attribute_arguments
-          (identifier)))
+          (identifier
+            text: (identifier_text))))
       (function_type
         parameters: (tuple_type)
         result: (type_identifier
@@ -924,6 +1092,7 @@ var a: T = f { borrow {} }
 var b: T { borrow { return storage } }
 }
 ---
+
 (source_file
   (struct_declaration
     name: (identifier)
@@ -958,6 +1127,7 @@ A call to a contextual modifier is separate from a declaration on the next line
 final(x)
 final class final {}
 ---
+
 (source_file
   (call_expression
     function: (identifier)
@@ -977,12 +1147,16 @@ final /* gap */
 final class C {}
 ---
 
+
+
 ==================
 Access levels cannot be combined on one declaration
 :error
 ==================
 public private var x: Int
 ---
+
+
 
 ==================
 Setter access levels form one modifier group
@@ -991,6 +1165,8 @@ Setter access levels form one modifier group
 struct S { public private(set) internal(set) var v: T }
 ---
 
+
+
 ==================
 A property cannot be both weak and unowned
 :error
@@ -998,12 +1174,16 @@ A property cannot be both weak and unowned
 struct S { weak unowned(safe) var v: T }
 ---
 
+
+
 ==================
 A class member cannot also be static
 :error
 ==================
 class C { class static func f() {} }
 ---
+
+
 
 ==================
 A class method is not a struct member inside a conditional branch
@@ -1016,12 +1196,16 @@ class func f() {}
 }
 ---
 
+
+
 ==================
 A local variable cannot have an access level
 :error
 ==================
 func f() { private var x: T }
 ---
+
+
 
 ==================
 A file scope conditional does not introduce a member scope
@@ -1032,12 +1216,16 @@ static var x: T
 #endif
 ---
 
+
+
 ==================
 An initial open call and a file variable need a separator
 :error
 ==================
 open(set) var x: Int
 ---
+
+
 
 ==================
 A global property cannot have a borrow accessor
@@ -1046,12 +1234,16 @@ A global property cannot have a borrow accessor
 var x: T { borrow { return storage } }
 ---
 
+
+
 ==================
 A method body resets the enclosing property context
 :error
 ==================
 struct S { func f() { var x: T { borrow { return storage } } } }
 ---
+
+
 
 ==================
 A callable initializer takes a closure before it can take a property body
@@ -1060,12 +1252,16 @@ A callable initializer takes a closure before it can take a property body
 struct S { var x: T = try f() { borrow {} mutate {} } }
 ---
 
+
+
 ==================
 An accessor takes at most one modifier
 :error
 ==================
 protocol P { var x: Int { mutating nonmutating get } }
 ---
+
+
 
 ==================
 A modifier cannot precede an attribute on the next line
@@ -1075,12 +1271,16 @@ final
 @A func f() {}
 ---
 
+
+
 ==================
 Open cannot be a declaration attribute with arguments
 :error
 ==================
 @open(x) var v: T
 ---
+
+
 
 ==================
 Package cannot be a declaration attribute with arguments
@@ -1089,12 +1289,16 @@ Package cannot be a declaration attribute with arguments
 @package(x) var v: T
 ---
 
+
+
 ==================
 A built-in declaration attribute cannot be specialized
 :error
 ==================
 @objc<T> func f() {}
 ---
+
+
 
 ==================
 A declaration attribute cannot replace a type attribute
@@ -1103,12 +1307,16 @@ A declaration attribute cannot replace a type attribute
 typealias F = @discardableResult () -> Void
 ---
 
+
+
 ==================
 An isolation attribute checks its argument even when escaped
 :error
 ==================
 typealias F = @isolated(`other`) () -> Void
 ---
+
+
 
 ==================
 An availability attribute expects an option after the platform comma
@@ -1117,12 +1325,16 @@ An availability attribute expects an option after the platform comma
 @available(iOS, *) func f() {}
 ---
 
+
+
 ==================
 An attached macro needs a recognized role
 :error
 ==================
 @attached(unknown) macro M()
 ---
+
+
 
 ==================
 Conditional branches retain member fields only in member lists
@@ -1142,6 +1354,7 @@ struct S {
   #endif
 }
 ---
+
 (source_file
   (struct_declaration
     name: (identifier)
@@ -1184,6 +1397,7 @@ Sending before a function is an attribute name and sending before its argument t
 ==================
 @sending func plain(_ x: sending T) {}
 ---
+
 (source_file
   (function_declaration
     (attribute
@@ -1205,11 +1419,13 @@ Escaped and qualified sending names retain ordinary attribute arguments
 @`sending`(1) var escaped: T
 @Module.sending(1) var qualified: T
 ---
+
 (source_file
   (variable_declaration
     (attribute
       name: (type_identifier
-        name: (identifier))
+        name: (identifier
+          text: (identifier_text)))
       (attribute_arguments
         (argument
           value: (integer_literal
@@ -1241,6 +1457,7 @@ A sending result can contain a function type with an isolation modifier
 ==================
 func f() -> sending nonisolated(nonsending) () -> T {}
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
@@ -1261,12 +1478,16 @@ Sending before a variable declaration requires a type
 @sending var x: T
 ---
 
+
+
 ==================
 A constant declaration cannot supply the type after sending
 :error
 ==================
 @sending /*gap*/ let x = 1
 ---
+
+
 
 ==================
 A boolean literal is not a tuple type element after sending
@@ -1275,12 +1496,16 @@ A boolean literal is not a tuple type element after sending
 @sending(true) func f() {}
 ---
 
+
+
 ==================
 An attribute cannot repeat the sending specifier
 :error
 ==================
 @sending sending T func f() {}
 ---
+
+
 
 ==================
 An ownership specifier cannot follow sending
@@ -1289,12 +1514,16 @@ An ownership specifier cannot follow sending
 @sending borrowing T func f() {}
 ---
 
+
+
 ==================
 The target of a sending type attribute cannot also supply the annotated type
 :error
 ==================
 typealias F = @sending T
 ---
+
+
 
 ==================
 Unsafe calls to get and borrow remain expressions inside implicit getters
@@ -1304,6 +1533,7 @@ struct S {
   var b: T { unsafe borrow {} }
 }
 ---
+
 (source_file
   (struct_declaration
     name: (identifier)
@@ -1342,6 +1572,7 @@ func +< (a: T) {}
 infix operator +<
 let x = 1
 ---
+
 (source_file
   (function_declaration
     name: (operator_name)
@@ -1436,6 +1667,7 @@ let c = { (a)
 throws
 in a }
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
@@ -1478,6 +1710,7 @@ An async call after a closure statement is not part of a signature
 let c = { a
 async { b } }
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -1497,6 +1730,7 @@ let a = 1
 let c = { d
 , e in d }
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -1523,6 +1757,8 @@ A backticked name needs a character outside the operator set
 let `+〡` = 1
 ---
 
+
+
 ==================
 Enum cases own payload names, defaults and literal raw values
 ==================
@@ -1531,6 +1767,7 @@ enum E: A {
   case f = -1, g = "h"
 }
 ---
+
 (source_file
   (enum_declaration
     name: (identifier)
@@ -1575,6 +1812,7 @@ struct S {
   #n
 }
 ---
+
 (source_file
   (struct_declaration
     name: (identifier)
@@ -1600,6 +1838,7 @@ An inheritance clause keeps its class requirement and nonisolated conformances
 protocol P<A, B>: class, C {}
 struct S: @unchecked nonisolated A & B {}
 ---
+
 (source_file
   (protocol_declaration
     name: (identifier)
@@ -1632,6 +1871,7 @@ Type specifiers precede the attributes of the type they modify
 ==================
 func f(a: inout sending @A B) -> sending C {}
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
@@ -1670,6 +1910,7 @@ public func f(
   a: A
 ) {}
 ---
+
 (source_file
   (function_declaration
     (attribute
@@ -1718,6 +1959,7 @@ struct S {
   }
 }
 ---
+
 (source_file
   (struct_declaration
     name: (identifier)
@@ -1760,6 +2002,7 @@ An integer argument may stand on either side of a same-type requirement
 ==================
 extension A where 3 == B, C == -1 {}
 ---
+
 (source_file
   (extension_declaration
     type: (type_identifier
@@ -1787,6 +2030,7 @@ let d: any A? & B
 let e: any ~A?
 
 ---
+
 (source_file
   (constant_declaration
     (pattern_binding
@@ -1845,6 +2089,7 @@ func f<T: ~A.B>(a: T) where T: ~(A) {}
 let x: any ~A.Type & B
 
 ---
+
 (source_file
   (function_declaration
     name: (identifier)
