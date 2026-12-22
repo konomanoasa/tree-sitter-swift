@@ -824,6 +824,24 @@ var b: C { get { d } set(e) { e } }`).filter(([text]) =>
   );
 });
 
+test("Default values of parameters are references rather than parameter names", () => {
+  assert.deepEqual(
+    finalCaptures(
+      "func f(a b: C = d, `e`: F = `g`) {}\nenum H { case i(j: K = l) }",
+    ).filter(([text]) => /^[a-gjl]$/.test(text)),
+    [
+      ["f", "function"],
+      ["a", "variable.parameter"],
+      ["b", "variable.parameter"],
+      ["d", "variable"],
+      ["e", "variable.parameter"],
+      ["g", "variable"],
+      ["j", "variable"],
+      ["l", "variable"],
+    ],
+  );
+});
+
 test("Regex literals, operators, numeric escapes and property values have leaf captures", () => {
   const captures = finalCaptures(
     "#/.[^a-中\\b]-\\b\\x41\\u{42 43}\\p{^L}[:^^L:][:sc=Latin:]\\g<n>/#",

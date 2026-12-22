@@ -235,6 +235,39 @@ default: break
       (break_statement))))
 
 ==================
+An enum case pattern needs no period before a name that binds its arguments
+==================
+switch x { case a(let b), let c(d: _, e): f(b) }
+---
+
+(source_file
+  (switch_expression
+    value: (identifier)
+    (switch_case
+      (case_item
+        pattern: (enum_case_pattern
+          name: (identifier)
+          (associated_pattern
+            (case_pattern_element
+              pattern: (value_binding_pattern
+                (identifier))))))
+      (case_item
+        pattern: (value_binding_pattern
+          (enum_case_pattern
+            name: (identifier)
+            (associated_pattern
+              (case_pattern_element
+                label: (identifier)
+                pattern: (wildcard_pattern))
+              (case_pattern_element
+                pattern: (identifier))))))
+      (call_expression
+        function: (identifier)
+        arguments: (argument_clause
+          (argument
+            value: (identifier)))))))
+
+==================
 Only the postfix operations belong to the compilation branches
 ==================
 let v = source
@@ -949,3 +982,125 @@ switch x { case a?.b, c?: d }
         pattern: (optional_pattern
           (identifier)))
       (identifier))))
+
+==================
+A closure before the block of a catch clause belongs to its pattern
+==================
+func f() {
+  do {} catch A.b { c }
+  { d }
+  e
+  do {} catch (a) { b }
+  { c }
+}
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause)
+    body: (code_block
+      (do_statement
+        body: (code_block)
+        (catch_clause
+          (case_item
+            pattern: (trailing_closure_call
+              function: (member_expression
+                base: (identifier)
+                member: (identifier))
+              closure: (closure_expression
+                (identifier))))
+          body: (code_block
+            (identifier))))
+      (identifier)
+      (do_statement
+        body: (code_block)
+        (catch_clause
+          (case_item
+            pattern: (trailing_closure_call
+              function: (parenthesized_expression
+                (identifier))
+              closure: (closure_expression
+                (identifier))))
+          body: (code_block
+            (identifier)))))))
+
+==================
+A directive after a case belongs to its statements unless it starts with a label
+==================
+switch a {
+case .b: c
+#if A
+#warning("d")
+#endif
+#if B
+case .e: f
+#endif
+#if C
+#endif
+default: g
+}
+let h = switch a {
+case .b: 1
+#if A
+#warning("d")
+#endif
+default: 2
+}
+---
+
+(source_file
+  (switch_expression
+    value: (identifier)
+    (switch_case
+      (case_item
+        pattern: (enum_case_pattern
+          name: (identifier)))
+      (identifier)
+      (conditional_compilation_block
+        (if_directive
+          condition: (identifier)
+          (macro_expansion
+            name: (identifier)
+            (argument_clause
+              (argument
+                value: (string_literal
+                  (string_open)
+                  (string_content)
+                  (string_close))))))))
+    (conditional_switch_cases
+      condition: (identifier)
+      (switch_case
+        (case_item
+          pattern: (enum_case_pattern
+            name: (identifier)))
+        (identifier)))
+    (conditional_switch_cases
+      condition: (identifier))
+    (switch_case
+      (identifier)))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (switch_expression
+        value: (identifier)
+        (switch_case
+          (case_item
+            pattern: (enum_case_pattern
+              name: (identifier)))
+          (integer_literal
+            (decimal_digits))
+          (conditional_compilation_block
+            (if_directive
+              condition: (identifier)
+              (macro_expansion
+                name: (identifier)
+                (argument_clause
+                  (argument
+                    value: (string_literal
+                      (string_open)
+                      (string_content)
+                      (string_close))))))))
+        (switch_case
+          (integer_literal
+            (decimal_digits)))))))

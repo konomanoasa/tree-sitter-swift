@@ -254,6 +254,35 @@ let text = "\()\(n,)"
         (string_close)))))
 
 ==================
+An operator in an interpolation needs a comma after it
+==================
+let text = "\(+, with: a)"
+---
+
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (string_literal
+        (string_open)
+        (string_interpolation
+          (interpolation_open
+            (interpolation_prefix))
+          (operator_reference)
+          (argument
+            label: (identifier)
+            value: (identifier))
+          (interpolation_close))
+        (string_close)))))
+
+==================
+An operator cannot be the last argument of an interpolation
+:error
+==================
+let text = "\(+)"
+---
+
+==================
 A literal tab is rejected in a single-line extended string
 :error
 ==================

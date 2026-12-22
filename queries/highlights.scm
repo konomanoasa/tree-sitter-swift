@@ -201,7 +201,15 @@
   ])
 
 (parameter
-  [
+  name: [
+    (identifier
+      !text) @variable.parameter
+    (identifier
+      (identifier_text) @variable.parameter)
+  ])
+
+(parameter
+  local_name: [
     (identifier
       !text) @variable.parameter
     (identifier

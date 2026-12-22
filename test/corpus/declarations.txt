@@ -347,6 +347,34 @@ var value = f { get }
           (identifier))))))
 
 ==================
+Observers need neither an initial value nor a type annotation
+==================
+var item: A? { didSet {} }
+@B var value { willSet {} }
+---
+
+(source_file
+  (variable_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (optional_type
+          (type_identifier
+            name: (identifier)))))
+    body: (accessor_block
+      (accessor_declaration
+        (code_block))))
+  (variable_declaration
+    (attribute
+      name: (type_identifier
+        name: (identifier)))
+    (pattern_binding
+      pattern: (identifier))
+    body: (accessor_block
+      (accessor_declaration
+        (code_block)))))
+
+==================
 An initialized property retains get before init in its accessor block
 ==================
 struct S { var a: Int = 1 { get { 1 } init {} } }
@@ -1401,6 +1429,35 @@ An availability attribute expects an option after the platform comma
 
 
 ==================
+A specialization attribute keeps its options and where clause
+==================
+@_specialize(kind: full, where T == Int)
+func f<T>() {}
+---
+
+(source_file
+  (function_declaration
+    (attribute
+      name: (type_identifier
+        name: (identifier))
+      (attribute_arguments
+        (argument
+          label: (identifier)
+          value: (identifier))
+        (generic_where_clause
+          (generic_requirement
+            left: (type_identifier
+              name: (identifier))
+            right: (type_identifier
+              name: (identifier))))))
+    name: (identifier)
+    (generic_parameter_clause
+      (generic_parameter
+        name: (identifier)))
+    parameters: (parameter_clause)
+    body: (code_block)))
+
+==================
 An attached macro needs a recognized role
 :error
 ==================
@@ -2269,3 +2326,30 @@ let x: any ~A.Type & B
                   name: (identifier))))
             (type_identifier
               name: (identifier))))))))
+
+==================
+The word async directly before let is no modifier
+==================
+func f() async {
+  nonisolated(unsafe) async let a = b
+  async nonisolated(unsafe) let c = d
+}
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause)
+    (function_effects)
+    body: (code_block
+      (constant_declaration
+        (declaration_modifier)
+        (pattern_binding
+          pattern: (identifier)
+          value: (identifier)))
+      (constant_declaration
+        (declaration_modifier)
+        (declaration_modifier)
+        (pattern_binding
+          pattern: (identifier)
+          value: (identifier))))))

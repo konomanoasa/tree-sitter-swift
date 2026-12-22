@@ -441,6 +441,14 @@ test("A token scanned again still depends on the text that decided it", () => {
     ["return\nmacro a()\n", 15, 13, 0, ".", "return\nmacro .a()\n"],
     ["b\n#if !A\n!.c\n#endif\n", 10, 9, 1, "", "b\n#if !A\n.c\n#endif\n"],
     [
+      "func f() {\nif a {}\nelse { b }\n}\n",
+      26,
+      19,
+      5,
+      "",
+      "func f() {\nif a {}\n{ b }\n}\n",
+    ],
+    [
       "while case let a { b }\n",
       22,
       20,
@@ -470,6 +478,7 @@ test("Editing a separator or a name changes the syntax on both sides", () => {
     ["if #a() /* gap */ {}", "()"],
     ["if #a /* gap */ .ok {}", ".ok"],
     ["return -1", " "],
+    ["x = &a.b(c)[d] - e", " - e"],
     ["@A(b, c) func f() {}", ","],
     ["typealias T = A & anyThing", "Thing"],
   ]) {

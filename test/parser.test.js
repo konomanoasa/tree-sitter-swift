@@ -162,11 +162,66 @@ test("A multiline regex keeps its initial newline and inherits restrictions on n
     ["#/\n(?^x)\n/#", "error"],
     ["#/\n(?^i:a\nb)\n/#", "error"],
     ["#/\n(?-x:(?x:a\nb))\n/#", "error"],
+    ["#/\n(?-x:(?i)a)\n/#", "regex_literal"],
+    ["#/\n(?-x:(?i-x)a)\n/#", "error"],
+    ["#/\n#/\u0301 comment\n/#", "regex_literal"],
     ["#/\n\\Qab\ncd\\E\n/#", "error"],
     ["#/\n(*UTF)\n/#", "error"],
     ["#/a(*UTF)/#", "error"],
     ["#/(?x)(?n :a)/#", "error"],
   ]);
+});
+
+test("An isolated option cannot restore extended syntax inside a multiline group", () => {
+  const parser = createParser();
+  for (const { source, spaces } of [
+    { source: "#/(?-x:(?x)a b)/#", spaces: 1 },
+    { source: "#/\n(?-x:(?x)a b)\n/#", spaces: 0 },
+    { source: "#/\n(?-x:(?x:a b))\n/#", spaces: 1 },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [group] = root.descendantsOfType("regex_scoped_flags_group");
+    assert.equal(
+      group.descendantsOfType("regex_verbose_whitespace").length,
+      spaces,
+      source,
+    );
+  }
+});
+
+test("A bracket property in a multiline regex can contain a line break", () => {
+  const root = createParser().parse("#/\n[:alpha\n:]\n/#").rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root
+      .descendantsOfType("regex_posix_character_property")
+      .map((node) => node.text),
+    ["[:alpha\n:]"],
+  );
+});
+
+test("The character behind a dash and its verbose spaces decides whether it forms a range", () => {
+  const parser = createParser();
+  for (const { source, ranges } of [
+    { source: "#/[ -~[a]b]/#", ranges: [" -~"] },
+    { source: "#/[!-&&b]/#", ranges: [] },
+    { source: "#/(?x)[- -a]/#", ranges: ["- -a"] },
+    { source: "#/(?x)[a- -b]/#", ranges: ["a- -"] },
+    { source: "#/(?x)[- -]/#", ranges: [] },
+    { source: "#/(?x)[- \u0301]/#", ranges: [] },
+    { source: "#/[--a]/#", ranges: null },
+    { source: "#/[\\d-a]/#", ranges: null },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.deepEqual(
+      root.hasError
+        ? null
+        : root.descendantsOfType("regex_class_range").map((node) => node.text),
+      ranges,
+      source,
+    );
+  }
 });
 
 test("Numeric candidates require ASCII digits and metacharacters must stand alone", () => {
@@ -408,6 +463,11 @@ test("Unsafe operands preserve the boundary of a type, conditional or accessor e
       "if_expression",
       "if case 1 = 2 { 3 } else { 4 }",
     ],
+    [
+      "func f() -> T { unsafe if a { 1 } else { 2 } }",
+      "if_expression",
+      "if a { 1 } else { 2 }",
+    ],
     ["let v = unsafe/*gap*//ab/", "regex_literal", "/ab/"],
     ["var v = unsafe f() { didSet {} }", "call_expression", "f()"],
     [
@@ -479,6 +539,31 @@ test("Only lines following LF or CRLF constrain indentation across interpolation
     ['"""\r\\("""\n   x\r """)\n  """', "string_literal"],
     ['"""\r\\("""\n x\r """)\n  """', "error"],
   ]);
+  for (const [line, ...expected] of [
+    ["  b", "string_literal"],
+    [" b", "error"],
+    ['  b("""\n  c\n  """)', "string_literal"],
+    ['  b("""\n c\n  """)', "error"],
+    ["  b #/\n  c\n  /#", "string_literal"],
+    ["  b #/\n c\n  /#", "error"],
+    ["  b #/\n  c", "string_literal"],
+  ])
+    assertStatements([
+      [
+        `"""\n  \\({\n  #if swift(>=7)\n  a\n${line}\n  #endif\n  })\n  """`,
+        ...expected,
+      ],
+    ]);
+});
+
+test("Only a string with hashes can escape the line break before its closing quotes", () => {
+  assertStatements([
+    ['"""\n  a \\\n  """', "error"],
+    ['"""\n  a \\\n\n  """', "string_literal"],
+    ['#"""\n  a \\#\n  """#', "string_literal"],
+    ['##"""\n  \\## \t\r\n  """##', "string_literal"],
+    ['#"""\n a \\#\n  """#', "error"],
+  ]);
 });
 
 test("Unclosed strings and conditional blocks leave the following statements intact", () => {
@@ -487,6 +572,7 @@ test("Unclosed strings and conditional blocks leave the following statements int
     'let a = "b\nlet c = d',
     'let a = "b\\\nlet c = d',
     'f("\\(b"\nlet c = d',
+    'f("\\(b\n)\nlet c = d',
     'let a = """\n  b\n c\n  """\nlet c = d',
     'let a = """\n b"""\nlet c = d',
     "func f() {\n#if a\n  g()\n}\nlet c = d",
@@ -543,6 +629,9 @@ test("Custom attributes take comma-separated expression arguments", () => {
     ["@M::A(x:) func f() {}", "error"],
     ["@A({ x y }) func f() {}", "error"],
     ["@noescape func f() {}", "error"],
+    ["@A @unknown func f() {}", "error"],
+    ["func f(@unknown a: A) {}", "error"],
+    ["let x: @A @unknown B", "constant_declaration"],
     ["func f(_ fn: @`noescape` () -> Void) {}", "error"],
     ["@Module.noescape func f() {}", "function_declaration"],
   ]);
@@ -560,6 +649,10 @@ test("Built-in attributes constrain their argument names and values", () => {
     ],
     ["typealias T = @convention(c, bogus) () -> Void", "error"],
     ["@available(iOS 14, macOS 12.0.1, *) func f() {}", "function_declaration"],
+    [
+      "@available(iOS 14, `macOS` 12, `a b`, *) func f() {}",
+      "function_declaration",
+    ],
     ["@available(swift 6) func f() {}", "function_declaration"],
     ["@available(iOS 1.4294967296, *) func f() {}", "function_declaration"],
     ["@available(iOS, introduced: 0.0.0) func f() {}", "function_declaration"],
@@ -569,6 +662,9 @@ test("Built-in attributes constrain their argument names and values", () => {
       "function_declaration",
     ],
     ["@available(iOS 14) func f() {}", "error"],
+    ["@available(func 14, *) func f() {}", "error"],
+    ["@available(self, deprecated) func f() {}", "error"],
+    ["@available(iOS 14, in 12, *) func f() {}", "error"],
     ["@available(Foo, *) func f() {}", "error"],
     ["@available(iOS 14, *,) func f() {}", "error"],
     ["@available(*, deprecated, junk) func f() {}", "error"],
@@ -643,6 +739,42 @@ test("Original module attributes require a nonempty static name and a platform v
   ]);
 });
 
+test("Back deployment attributes require a platform version", () => {
+  const fn = "function_declaration";
+  assertStatements([
+    ["@backDeployed(before: *, iOS 17, macOS 11.0.1) func f() {}", fn],
+    ["@backDeployed(before: *) func f() {}", "error"],
+    ["@backDeployed(before: macOS 12, iOS) func f() {}", "error"],
+    ["@backDeployed(before: macOS 1e1) func f() {}", "error"],
+    ["@backDeployed(before: macOS 11,) func f() {}", "error"],
+    ["@_backDeploy(before: macOS 12) func f() {}", fn],
+    ["@_spi_available(macOS 12.1, *) func f() {}", fn],
+  ]);
+});
+
+test("Specialization attributes require a where clause after their options", () => {
+  const fn = "function_declaration";
+  const property = (attribute) =>
+    `extension Array { var x: Int { @${attribute} get { 1 } } }`;
+  assertStatements([
+    [
+      "@specialized(where T == Int, U == A) func f<T, U>(_ x: T, _ y: U) {}",
+      fn,
+    ],
+    [
+      "@_specialize(exported: true, kind: full, where T == Int) func f() {}",
+      fn,
+    ],
+    [property("specialized(where Element == Int)"), "extension_declaration"],
+    ["@specialized func f() {}", "error"],
+    ["@specialized() func f() {}", "error"],
+    ["@specialized(where T == Int,) func f() {}", "error"],
+    ["@_specialize(kind: full where T == Int) func f() {}", "error"],
+    ["@A(where T == Int) func f() {}", "error"],
+    ["func f(_ x: @specialized(where T == Int) A) {}", "error"],
+  ]);
+});
+
 test("Type attributes distinguish inheritance, parameter and result positions", () => {
   assertStatements([
     ["struct S: @unchecked Sendable {}", "struct_declaration"],
@@ -712,12 +844,21 @@ test("Repairing a function type restores the specialized call", () => {
 
 test("Vertical tabs and form feeds separate tokens without changing operator fixity", () => {
   const parser = createParser();
-  for (const source of ["a\v+b", "a\f+b", "a + b", "a + b"]) {
+  for (const source of ["a\v+b", "a\f+b", "a\n\v+b", "a + b", "a + b"]) {
     const root = parser.parse(source).rootNode;
     assert.equal(root.hasError, false, JSON.stringify(source));
     assert.equal(root.firstNamedChild?.type, "infix_expression", source);
   }
-  for (const source of ["a +\vb", "a +b", "let x =\f1"]) {
+  for (const source of [
+    "a +\vb",
+    "a +b",
+    "let x =\f1",
+    "f(\v-a)",
+    "\v-a",
+    "let x = 1\ve5",
+    "let x = 1\f.5",
+    "let x = 0x1\v.8p1",
+  ]) {
     const root = parser.parse(source).rootNode;
     assert.equal(root.hasError, true, JSON.stringify(source));
   }
@@ -754,6 +895,32 @@ test("Regex literals limit control characters to tabs in leading spaces or multi
   }
 });
 
+test("A regex control prefix takes one ASCII character, and a line break only in a multiline body", () => {
+  const parser = createParser();
+  for (const { source, character } of [
+    { source: "#/\\cA/#", character: "A" },
+    { source: "#/\\c//#", character: "/" },
+    { source: "#/\\C-\\x/#", character: "\\" },
+    { source: "/\\M-\\C- a/", character: " " },
+    { source: "/\\c\0/", character: "\0" },
+    { source: "#/\n\\c\t\n/#", character: "\t" },
+    { source: "#/\n\\c\n/#", character: "\n" },
+    { source: "#/\n[\\M-\r\n]\n/#", character: "\r\n" },
+    { source: "#/\\c\t/#", character: null },
+    { source: "#/\n(?-x:\\c\n)\n/#", character: null },
+    { source: "#/\\c\u00e9/#", character: null },
+    { source: "#/\\cA\u0301/#", character: null },
+  ]) {
+    const root = parser.parse(`let r = ${source}`).rootNode;
+    const nodes = root.descendantsOfType("regex_control_character");
+    assert.deepEqual(
+      root.hasError ? null : nodes.map((node) => node.text),
+      character && [character],
+      JSON.stringify(source),
+    );
+  }
+});
+
 test("The token behind a closing angle bracket separates generic arguments from comparisons", () => {
   assertStatements([
     ["A<\nB,\nC\n>(nil)", "call_expression"],
@@ -773,10 +940,29 @@ test("The token behind a closing angle bracket separates generic arguments from 
     ["A<@C()->B>(x)", "error"],
     ["a<b\n>?.c", "member_expression"],
     ["a<b>\nlet c = d", "specialized_expression", "constant_declaration"],
+    [
+      "a <b>\ninfix operator +",
+      "specialized_expression",
+      "operator_declaration",
+    ],
+    ["switch a { case b: c <d> default: e }", "switch_expression"],
+    ["struct S {\nvar a = b<C>\ninit() {} }", "struct_declaration"],
+    ["a<b< -1>>(c)", "call_expression"],
+    ["a<b<-1>>(c)", "infix_expression"],
+    ["a<b & ~c>(d)", "call_expression"],
+    ["a<b & ~(c)>(d)", "infix_expression"],
+    ["a<b::class>(c)", "infix_expression"],
+    ["a<b, c> &/**/d", "infix_expression"],
     ["a<b>c", "infix_expression"],
     ["1<c>(d)", "infix_expression"],
     [".a<b>(c)", "infix_expression"],
+    [".a(b:)<c>(d)", "infix_expression"],
     ["a.self<b>(c)", "infix_expression"],
+    ["\\A.self<B>(c)", "infix_expression"],
+    ["\\A.B::self<C>(d)", "key_path_expression"],
+    ["\\A.b(c:)<D>(e)", "key_path_expression"],
+    ["a\n#if A\n.b(c:)<D>(e)\n#endif", "postfix_compilation_expression"],
+    ["A<@B <C> D>(x)", "call_expression"],
   ]);
 });
 
@@ -789,6 +975,8 @@ test("The first token of a line continues or ends the statement above it", () =>
     ["a\n./**/b", "member_expression"],
     ["a\n+ b", "infix_expression"],
     ["a\n+b", "identifier", "prefix_expression"],
+    ["a\n/^/\nb", "infix_expression"],
+    ["let a: B\n/^/\nb", "constant_declaration", "regex_literal", "identifier"],
     ["a\n? b : c", "conditional_expression"],
     ["a\nas B", "infix_expression"],
     ["a\nasB", "identifier", "identifier"],
@@ -866,6 +1054,7 @@ test("A closure signature may hold brackets, variadic types and line breaks", ()
     f { a
       in b }
     f { a async throws -> B in c }
+    f { @A <B>.C (a) in b }
     f { (a, b) }
     f { [a] }
     f { a->-> }
@@ -876,12 +1065,23 @@ test("A closure signature may hold brackets, variadic types and line breaks", ()
       .descendantsOfType("closure_expression")
       .map((node) => node.firstNamedChild?.type),
     [
-      ...Array(5).fill("closure_signature"),
+      ...Array(6).fill("closure_signature"),
       "tuple_expression",
       "array_literal",
       "postfix_expression",
     ],
   );
+});
+
+test("A slash in a closure signature follows the bracket rules of an operator", () => {
+  assertStatements([
+    ["f { [a = /b] in c }", "trailing_closure_call"],
+    ['f { [a = /"]"] in c }', "trailing_closure_call"],
+    ["f { [a = b(/]/)] in c }", "trailing_closure_call"],
+    ["f { [a = { /b}/ }] in c }", "trailing_closure_call"],
+    ["f { @A(/b) c in d }", "trailing_closure_call"],
+    ["f { [a = /b]/] in c }", "error"],
+  ]);
 });
 
 test("Two adjacent dots can introduce the first named key path component", () => {
@@ -950,15 +1150,51 @@ test("A dot operator after a key path needs a complete path before it", () => {
   ]);
 });
 
+test("A postfix operator needs parentheses around a key path", () => {
+  assertStatements([
+    ["\\A.b%", "error"],
+    ["\\A.b?%", "error"],
+    ["\\A[b]%.c", "error"],
+    ["(\\A.b)%", "postfix_expression"],
+    ["\\A.b!", "key_path_expression"],
+    ["\\A.b<c", "infix_expression"],
+    ["\\A.B<C>.d", "key_path_expression"],
+  ]);
+});
+
 test("Only the first component of a key path can omit its name", () => {
   assertStatements([
     ["\\A[b]", "key_path_expression"],
     ["\\A.?.b", "key_path_expression"],
     ["\\[A].[b]?.c", "key_path_expression"],
     ["\\A.b.c(d:)", "key_path_expression"],
-    ["\\A.b.[c]", "error"],
+    ["\\.b.[c]", "error"],
+    ["\\.b.?", "error"],
     ["\\A", "error"],
+    ["\\A?\n.[b]", "key_path_expression"],
+    ["\\A?\n[b]", "error"],
   ]);
+});
+
+test("The names before an unnamed key path component form the root type", () => {
+  const parser = createParser();
+  for (const { source, root, components } of [
+    { source: "\\A.B.[c]", root: "A.B", components: [".[c]"] },
+    { source: "\\A.B<C>.[d].e", root: "A.B<C>", components: [".[d]", ".e"] },
+    { source: "\\A.B?.?.c", root: "A.B?", components: [".?", ".c"] },
+    { source: "\\A.B .![c]", root: "A.B", components: [".![c]"] },
+    { source: "\\A.B?.c", root: "A", components: [".B?", ".c"] },
+  ]) {
+    const tree = parser.parse(source).rootNode;
+    assert.equal(tree.hasError, false, source);
+    const [type, ...rest] = tree.namedChild(0)?.namedChildren ?? [];
+    assert.equal(type.text, root, source);
+    assert.deepEqual(
+      rest.map((node) => node.text),
+      components,
+      source,
+    );
+  }
 });
 
 test("Version comparisons determine which clauses need valid syntax", () => {
@@ -981,7 +1217,9 @@ test("Version comparisons determine which clauses need valid syntax", () => {
     ["#if swift(>=7)\n#elseif false\nlet x =\n#endif", "error"],
     ["#if swift(>=6)\n#elseif swift(7)\n#endif", "error"],
     ["#if false\n#if compiler(>=6)\nlet x =\n#endif\n#endif", block],
+    ["#if false\n#if compiler(6)\nlet x =\n#endif\n#endif", block],
     ["#if swift(>=7)\n#if X\n#endif", "error"],
+    ["#if swift(>=7)\na ##elseif swift(>=7)\nb ###endif", block],
     ["#if swift(>=7)\nlet x =\n#endif\nlet y =", "error"],
   ]);
 });
@@ -992,6 +1230,7 @@ test("Version guards account for conjunctions, disjunctions and unknown platform
     ["#if DEBUG && swift(>=6)\nlet x =\n#endif", block],
     ["#if DEBUG || swift(>=7)\nlet x =\n#endif", "error"],
     ["#if swift(>=6) || DEBUG\n#else\nlet x =\n#endif", block],
+    ["#if A\n#if swift(>=6) || DEBUG\nlet x =\n#endif\n#endif", "error"],
     ["#if (swift(>=7)\n|| compiler(<6)) && true\nlet x =\n#endif", block],
     ["#if false || swift(>=7) && true\nlet x =\n#endif", "error"],
     ["#if os(macOS) && swift(>=7)\nlet x =\n#endif", block],
@@ -1039,6 +1278,31 @@ test("An inactive branch preserves its surrounding syntactic context", () => {
       "case (",
     ],
     [
+      "switch 1 {\ncase 0: a\n#if swift(>=7)\n#if A\n@unknown default\n#endif\n#endif\n}",
+      "conditional_switch_cases",
+      "#if A\n@unknown default\n#endif",
+    ],
+    [
+      "switch 1 {\ncase 0: a\n#if swift(>=7)\ncase (\n#endif\n#if A\n#endif\ndefault: b\n}",
+      "conditional_switch_cases",
+      "case (",
+    ],
+    [
+      'switch 1 {\ncase 0: a\n#if A\n#warning("b")\n#if swift(>=7)\ncase (\n#endif\n#endif\n}',
+      "if_directive",
+      "case (",
+    ],
+    [
+      "switch 1 {\ncase 0: a\n#if swift(>=7)\nlet x =\n#endif\ndefault: b\n}",
+      "if_directive",
+      "let x =",
+    ],
+    [
+      "func f() {\na\n#if swift(>=7)\ncase (\n#endif\n}",
+      "if_directive",
+      "case (",
+    ],
+    [
       "let v = x\n#if swift(>=7)\n.bad(\n#else\n.good()\n#endif",
       "conditional_postfix_block",
       ".bad(",
@@ -1080,6 +1344,7 @@ test("Skipped attributes stay with the declaration when the whole block is an at
       "#if swift(>=7)\n@A\n#elseif compiler(>=8)\n@B\n#endif\nfunc f() {}",
       func,
     ],
+    ["#if swift(>=7)\n@A\n#elseif (A ||\nB)\n@B\n#endif\nfunc f() {}", func],
     [
       "#if swift(>=7)\n@A\n#else\nfunc g() {}\n#endif\nfunc f() {}",
       "conditional_compilation_block",
@@ -1090,6 +1355,34 @@ test("Skipped attributes stay with the declaration when the whole block is an at
       "struct S {\n@A\n#if swift(>=7)\nlet x =\n#endif\nfunc f() {}\n}",
       "error",
     ],
+    [
+      "#if A\n#elseif swift(>=7)\n@A\n#endif\n#a { b }",
+      "trailing_closure_call",
+    ],
+    [
+      "struct S { var a: A {\n#if swift(>=7)\n@A\n#endif\nmutating get { b } } }",
+      "struct_declaration",
+    ],
+    [
+      "#if swift(>=7)\n@A\n#endif\nf()",
+      "conditional_compilation_block",
+      "call_expression",
+    ],
+    [
+      "#if swift(>=7)\n@A\n#endif\nprefix operator +",
+      "conditional_compilation_block",
+      "operator_declaration",
+    ],
+    ["#if swift(>=7)\n@A #endif", "conditional_compilation_block"],
+    [
+      "#if swift(>=7)\n@A #endif\nfunc f() {}",
+      "conditional_compilation_block",
+      func,
+    ],
+    ["#if swift(>=7)\n@A /*\n*/ #endif", "error"],
+    ["#if A\n@B #endif\nfunc f() {}", "error"],
+    ["#if A\n#elseif swift(>=7)\n@A\n#endif", "error"],
+    ["struct S {\n#if A\n#elseif swift(>=7)\n@A\n#endif\n}", "error"],
   ]);
 });
 
@@ -1099,7 +1392,20 @@ test("The lexer checks the first literal and finds the next clause past skipped 
     ['#if swift(>=7)\n"unterminated\n#endif', "error"],
     ['#if swift(>=7)\nlet x = "unterminated\n#endif', block],
     ['#if swift(>=7)\n"\\q"\n#endif', "error"],
+    ["#if swift(>=7)\n'a'\n#endif", "error"],
+    ["#if swift(>=7)\nlet x = '/*'\n#endif", block],
     ["#if swift(>=7)\nlet x = #/\n#endif", block],
+    ["#if swift(>=7)\nlet x = #/ #endif\n#endif", block],
+    ["#if swift(>=7)\nlet x = #/\n// #endif\n#endif", block],
+    ["#if swift(>=7)\nlet x = #/\n#if A\n#endif\n#endif", block],
+    ["#if swift(>=7)\nlet x = #/\n/*\n/#\n#endif", block],
+    ["#if swift(>=7)\nlet x = `a /* b`\n#endif", block],
+    ["#if swift(>=7)\nlet x = `a /*\n#endif\n*/\n#endif", block],
+    ['#if swift(>=7)\nlet x = """a\n#endif\n"""\n#endif', block],
+    ['#if swift(>=7)\nlet x = #"""a\n#endif\n"""#\n#endif', block],
+    ['#if swift(>=7)\nlet x = #"""a\\#\n#endif\n"""#\n#endif', block],
+    ['#if swift(>=7)\nlet x = #"""a"#\n#endif', block],
+    ['#if swift(>=7)\nlet x = """\n\\("\n#endif\n"""\n#endif', block],
   ]);
 });
 
@@ -1130,8 +1436,12 @@ test("Compilation conditions stay on one line and combine only known operators",
   const block = "conditional_compilation_block";
   assertStatements([
     ["#if A && (B\n|| C)\n#endif", block],
+    ["a\n#if (A\n|| B)\n.c\n#endif", "postfix_compilation_expression"],
     ["#if swift(>=5.9.1.2) // a\n#endif", block],
     ["#if canImport(A.B, _version: 1.2.3.4)\n#endif", block],
+    ["#if $a && !$0\n#endif", block],
+    ["#if (swift(>=7),) && A\na b\n#endif", block],
+    ["#if (_: A)\n#endif", "error"],
     ["#if A /*\n*/ a\n#endif", block],
     ["#if/**/A\na #endif", block],
     ["#if A &&\nB\n#endif", "error"],
@@ -1223,6 +1533,18 @@ test("Source locations accept integer literals and independent resets", () => {
     [set + reset, location, location],
     [reset, location],
     [`${set}${set}${reset}\n${reset}`, location, location, location, location],
+    [`${set}do { f()\n${reset} }`, location, "do_statement"],
+    [
+      `${set}switch a { case b: f()\n${reset} default: g() }`,
+      location,
+      "switch_expression",
+    ],
+    [
+      `${set}let a = if b { 1\n${reset} } else { 2 }`,
+      location,
+      "constant_declaration",
+    ],
+    [`${set}let a = if b { ${reset} 1 } else { 2 }`, "error"],
     ['#sourceLocation(file: "x", line: -1)\n', "error"],
     ['#sourceLocation(file: "x", line: 1.5)\n', "error"],
     ['#sourceLocation(file: "x", line: 0b2)\n', "error"],
@@ -1312,6 +1634,19 @@ test("Operators and precedence groups are declared at file scope", () => {
   ]);
 });
 
+test("A closure cannot start a statement at file scope, even in a conditional block", () => {
+  const block = "conditional_compilation_block";
+  assertStatements([
+    ["#if A\na; { b }()\n#endif", "error"],
+    ["#if A\n#else\n#if B\n/* c */ { a }()\n#endif\n#endif", "error"],
+    ["func f() {\n#if A\n{ a }()\n#endif\n}", "function_declaration"],
+    ["#if A\na\n{ b }\n#endif", block],
+    ["#if swift(>=7)\n{ a }()\n#endif", block],
+    ["#if swift(>=7)\n@a\n#endif\nb", block, "identifier"],
+    ["#if A\n@a\n#endif\nfunc f() {}", "function_declaration"],
+  ]);
+});
+
 test("A member at the start of the first branch continues the expression above it", () => {
   const block = "conditional_compilation_block";
   const postfix = "postfix_compilation_expression";
@@ -1320,6 +1655,8 @@ test("A member at the start of the first branch continues the expression above i
     ["a\n#if A\n#if B\n.b\n#endif\n.c\n#endif", postfix],
     ["a\n#if A\n.b<C>(d)?.0[e] { f } g: { h }\n#endif", postfix],
     ["a\n#if A\n.b\n#endif\n.c", "member_expression"],
+    ["\\A\n#if A\n.b\n#endif\n.c", "member_expression"],
+    ["\\A\n#if A\nb\n#endif", "error"],
     ["a\n#if A\n.b\n(c)\n#endif", "error"],
     ["a\n#if A\n#else\n.b\n#endif", "identifier", block],
     ["a\n#if A\nb\n#endif", "identifier", block],
@@ -1355,6 +1692,7 @@ test("A directive can follow a switch case without statements", () => {
     [cases("case .a:\n#if A\ncase .b: c\n#endif"), "switch_expression"],
     [cases('#if A\n#error("b")\n#endif\ncase .a: b'), "switch_expression"],
     [cases("#if A\ncase .a:\ncase .b: c\n#endif"), "error"],
+    [cases('case .a: b\n#if A\n#error("c")\ncase .d: e\n#endif'), "error"],
     [cases("case .a:"), "error"],
     [cases("case .a: break\ndefault: break"), "switch_expression"],
     [cases("default: break\ncase .a: break"), "error"],
@@ -1385,6 +1723,7 @@ test("Enum payloads take defaults while raw values stay literal", () => {
     ["enum E { case a(,) }", "error"],
     ["enum E { case a(Int,,) }", "error"],
     ['enum E: A { case a = -1, b = "c" }', "enum_declaration"],
+    ['enum E: A { case a = "\\(b)" }', "error"],
     ["enum E: A { case a = b }", "error"],
     ["enum E: A { case a = 1 + 2 }", "error"],
   ]);
@@ -1396,6 +1735,13 @@ test("A macro expansion declaration takes modifiers but no postfix operation", (
     ["struct S { @A public #m(a) { b } }", "struct_declaration"],
     ["struct S { public @A #m }", "error"],
     ["struct S { #m(a).b }", "error"],
+    [
+      "struct S {\n#m<A, B>\nsubscript(a: B) -> C { d } }",
+      "struct_declaration",
+    ],
+    ["struct S { #m<> }", "error"],
+    ["struct S {\n#m<A>\n#n }", "error"],
+    ["public #m\n<~a", "macro_expansion", "prefix_expression"],
     ["class C { class #m }", "error"],
     ["struct S { private(set) prefix postfix #m }", "struct_declaration"],
     ["isolated nonisolated infix #m", "macro_expansion"],
@@ -1404,12 +1750,15 @@ test("A macro expansion declaration takes modifiers but no postfix operation", (
     ["struct S { async async #m }", "error"],
     ["macro m() = #n where A: B", "macro_declaration"],
     ["macro m() where A: B = #n", "error"],
+    ["struct S { macro m() }", "error"],
+    ["func f() { macro m() }", "error"],
   ]);
 });
 
 test("Protocols restrict their inheritance clause and requirements", () => {
   assertStatements([
     ["protocol P<A, B,>: class, C {}", "protocol_declaration"],
+    ["protocol P<self, Self> {}", "protocol_declaration"],
     ["protocol P<A: B> {}", "error"],
     ["protocol P: A, class {}", "error"],
     ["class C: class {}", "error"],
@@ -1420,6 +1769,9 @@ test("Protocols restrict their inheritance clause and requirements", () => {
     ["protocol P { init(a: A = b) }", "error"],
     ["protocol P { subscript(a: A = b) -> A { get } }", "error"],
     ["protocol P { var a: A }", "error"],
+    ["protocol P { let a: A }", "error"],
+    ["protocol P { struct S {} }", "error"],
+    ["protocol P { typealias A = B }", "protocol_declaration"],
   ]);
 });
 
@@ -1463,14 +1815,54 @@ test("Type specifiers and integer requirements have fixed positions", () => {
   ]);
 });
 
+test("A pack expansion type belongs to a list and precedes the specifiers", () => {
+  const constant = "constant_declaration";
+  const fn = "function_declaration";
+  const struct = "struct_declaration";
+  assertStatements([
+    ["func f(a: repeat inout each T, b: repeat sending @A each U) {}", fn],
+    ["func f(a: repeat @escaping () -> each T) {}", fn],
+    ["func f(a: repeat (borrowing each T)) {}", fn],
+    ["func f() where repeat each T: A, repeat each U == B {}", fn],
+    ["struct S { subscript(a: repeat sending each T) -> A { b } }", struct],
+    ["let a: (repeat inout each T, _ b: repeat each U) -> A", constant],
+    ["let a: (b: A, repeat each T), c: B<repeat each T>", constant],
+    [
+      "x = [(_: repeat inout each T, repeat each U) -> A]()",
+      "infix_expression",
+    ],
+    ["f { (a: repeat borrowing each T) in }", "trailing_closure_call"],
+    ["func f(a: inout repeat each T) {}", "error"],
+    ["func f(a: repeat each T = b) {}", "error"],
+    ["func f(a: repeat each T...) {}", "error"],
+    ["func f() -> repeat each T {}", "error"],
+    ["func f() where A == repeat each T {}", "error"],
+    ["struct S: repeat P {}", "error"],
+    ["struct S { subscript(a: repeat inout each T) -> A { b } }", "error"],
+    ["enum E { case a(repeat each T) }", "error"],
+    ["let a: repeat each T", "error"],
+    ["let a: [repeat each T]", "error"],
+    ["let a: (repeat inout each T)", "error"],
+    ["let a: (b: repeat each T, c: A)", "error"],
+    ["x = [(repeat sending each T) -> A]()", "error"],
+  ]);
+});
+
 test("A conditional block before a declaration needs an attribute in some branch", () => {
   const block = "conditional_compilation_block";
   assertStatements([
     ["#if A\n@B\n#endif\nvar a: A", "variable_declaration"],
+    ["#if A\n@B(/c)\n#endif\nvar a: A", "variable_declaration"],
+    ['#if A\n@B(/"/)\n#endif\nvar a: A', "variable_declaration"],
+    ["#if A\n@B\n#endif\n#`m`", "macro_expansion"],
     ["#if A\n#else\n@B\n#endif\n@C func f() {}", "function_declaration"],
     ["func f(\n#if A\n@B\n#endif\na: A) {}", "function_declaration"],
+    ["f { (\n#if A\n@B\n#endif\na: A) in }", "trailing_closure_call"],
     ["#if A\n#endif\nvar a: A", block, "variable_declaration"],
     ["#if A\n@B var a: A\n#endif", block],
+    ["@A\n#if B\n#endif\nvar a: A", "variable_declaration"],
+    ["#if A\n@B\n#endif\n#if A\n#endif\nvar a: A", "error"],
+    ["#if A\n@B\n#endif\n@C\n#if A\n#endif\nvar a: A", "error"],
   ]);
 });
 
@@ -1487,6 +1879,12 @@ test("An initial value can take observers, an init accessor or a trailing closur
     ["struct S { var a: A = 1\n{ b } }", "error"],
     ["struct S { var a: A { get { b } init {} } = 1 }", "error"],
     ["func f() { var a: Int = 1\n{ didSet } }", "error"],
+    ["var a = b { didSet {} }", "variable_declaration"],
+    members("var a: A = 1 { mutating didSet {} }"),
+    members("@W var a\n{ willSet {} didSet {} }"),
+    ["struct S { @W var a { get { b } } }", "error"],
+    ["var a = b { didSet in c }", "error"],
+    ["var a = b { didSet {} }(c)", "error"],
   ]);
 });
 
@@ -1574,6 +1972,7 @@ test("Reserved punctuation cannot name an operator", () => {
     ["func =(a: A) {}", "error"],
     ["infix operator ?=", "operator_declaration"],
     ["infix operator ?", "error"],
+    ["infix operator ./**/", "error"],
     ["prefix operator =", "error"],
     ["prefix operator &", "error"],
     ["prefix operator <", "error"],
@@ -1627,6 +2026,86 @@ test("A keyword does not give an adjacent operator prefix fixity", () => {
     ["let n = try?-1", "error"],
     ["let n = try!f()", "constant_declaration"],
     ["let n = await-1", "error"],
+    ["return.-a", "error"],
+  ]);
+});
+
+test("A dot touching the token before an implicit member must touch its name", () => {
+  assertStatements([
+    ["return.a", "return_statement"],
+    ["return. a", "error"],
+    ["return . a", "return_statement"],
+    ["return(.\na)", "return_statement"],
+    ["let x = -.a", "constant_declaration"],
+    ["let x = -.\na", "error"],
+    ["let x = a ?.b : c", "constant_declaration"],
+    ["let x = a ?./*gap*/b : c", "error"],
+    ["switch a { case let.b(c): d }", "switch_expression"],
+    ["switch a { case let. b(c): d }", "error"],
+    ["f(&.a)", "call_expression"],
+    ["f(&. a)", "error"],
+    ["let x = /.a", "constant_declaration"],
+    ["let x = /. a", "error"],
+  ]);
+});
+
+test("Two tuple indexes can join only when the first dot touches the base", () => {
+  assertStatements([
+    ["a.1.5", "member_expression"],
+    ["a\n.1\n.5", "member_expression"],
+    ["a . 1.5", "member_expression"],
+    ["a .1.5", "error"],
+    ["a/*gap*/.1.5", "error"],
+    ["\\.a .1.5", "error"],
+  ]);
+});
+
+test("super stands only before a member, a subscript or a conditional suffix", () => {
+  const parser = createParser();
+  for (const [source, type] of [
+    ["super.a", "member_expression"],
+    ["super.init()", "member_expression"],
+    ["super\n.a", "member_expression"],
+    ["super.a(b:)", "member_expression"],
+    ["super.a<B>(c)", "member_expression"],
+    ["super[1]", "subscript_expression"],
+    ["super\n#if A\n.a\n#endif", "postfix_compilation_expression"],
+    ["if case let (a, super.b) = c {}", "member_expression"],
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [base] = root.descendantsOfType("super_expression");
+    assert.equal(base.parent?.type, type, source);
+    assert.deepEqual(base.parent?.childForFieldName("base"), base, source);
+  }
+  for (const source of [
+    "super",
+    "[super]",
+    "let a = super",
+    "a + super",
+    "super()",
+    "super { a }",
+    "super!",
+    "super?.a",
+    "super.self",
+    "super.0",
+  ])
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
+});
+
+test("A discard statement takes only self on its own line", () => {
+  assertStatements([
+    ["discard self", "discard_statement"],
+    ["discard /* a */ self; b", "discard_statement", "identifier"],
+    ["discard\nself", "identifier", "self_expression"],
+    ["discard(self)", "call_expression"],
+    ["discard { self }", "trailing_closure_call"],
+    ["discard = self", "infix_expression"],
+    ["discard a", "error"],
+    ["discard Self", "error"],
+    ["discard self.a", "error"],
+    ["discard self as A", "error"],
+    ["discard consume self", "error"],
   ]);
 });
 
@@ -1658,6 +2137,11 @@ test("Modifier words are names unless a declaration follows them", () => {
     ["weak\nactor = a", "identifier", "infix_expression"],
     ["weak\nactor\nself.a()", "identifier", "identifier", "call_expression"],
     ["weak\nactor\nA {}", "actor_declaration"],
+    ["actor\nlet _ = a", "identifier", "constant_declaration"],
+    ["actor\nprivate var (a, b) = c", "identifier", "variable_declaration"],
+    ["actor\nextension [A] {}", "identifier", "extension_declaration"],
+    ["actor\nlet a = b", "error"],
+    ["actor\nfunc f() {}", "error"],
     [
       "weak\nmacro\nlet a = b",
       "identifier",
@@ -1665,6 +2149,12 @@ test("Modifier words are names unless a declaration follows them", () => {
       "constant_declaration",
     ],
     ["weak\nmacro\na()", "macro_declaration"],
+    ["switch a { case b: lazy\nopen\ncase c: d }", "switch_expression"],
+    ["switch a { case b: weak\n@unknown default: c }", "switch_expression"],
+    ["switch a { case b: actor\n@unknown default: c }", "switch_expression"],
+    ["switch a { case b: return\nlazy\ncase c: d }", "switch_expression"],
+    ["switch a { case b: each default: c }", "switch_expression"],
+    ["enum E { case a; indirect\ncase b }", "enum_declaration"],
     ["return\nopen\nweak\na", "return_statement", "identifier", "identifier"],
     [
       "return\nopen\nweak\nvar a = b",
@@ -1680,6 +2170,12 @@ test("Modifier words are names unless a declaration follows them", () => {
     ["return\nweak\n#a", "return_statement", "macro_expansion"],
     ["a<b>\nweak\nlet c = d", "specialized_expression", "constant_declaration"],
     ["a<b>\nweak\nc", "infix_expression", "identifier", "identifier"],
+    ["final class actor {}", "class_declaration"],
+    ["final class actor A {}", "error"],
+    ["final class enum A {}", "error"],
+    ["final class class A {}", "error"],
+    ["class C { final class init() {} }", "error"],
+    ["open\ninfix operator +", "error"],
   ]);
 });
 
@@ -1688,6 +2184,7 @@ test("Declaration modifiers constrain access to self and the setter", () => {
     ["struct S { mutating nonmutating func f() {} }", "error"],
     ["struct S { consuming borrowing func f() {} }", "error"],
     ["struct S { isolated nonisolated func f() {} }", "error"],
+    ["class C { nonisolated isolated deinit {} }", "class_declaration"],
     ["struct S { public private(set) func f() {} }", "error"],
     ["struct S { public private(set) var x: Int }", "struct_declaration"],
     ["struct S { prefix postfix var x: Int }", "error"],
@@ -1724,6 +2221,11 @@ test("_const precedes a type without taking the place of an argument name", () =
     ["typealias F = (_ x: _const Int) -> Void", "typealias_declaration"],
     ["typealias F = (_const [Int]) -> Void", "typealias_declaration"],
     ["typealias F = (_const Int) -> Void", "error"],
+    ["typealias F = (Int, _const [Int]) -> Void", "typealias_declaration"],
+    ["typealias F = (Int, _const Int) -> Void", "error"],
+    ["typealias F = (Int, // c\n_const Int) -> Void", "error"],
+    ["typealias F = (Int, // c\n) -> Void", "typealias_declaration"],
+    ["typealias F = (_ x: Int, inout _const Int) -> Void", "error"],
     ["enum E { case a(x: _const Int) }", "enum_declaration"],
     ["enum E { case a(_const Int) }", "error"],
     ["func f(_const _ x: Int) {}", "error"],
@@ -1773,7 +2275,25 @@ test("Only uninitialized names share a type annotation", () => {
     ["var (x, y), z: Int", "error"],
     ["struct S { @Wrapper var x }", "struct_declaration"],
     ["var x: Int { willSet {} }", "error"],
+    ["var x: Int?\n{ willSet {} }", "variable_declaration"],
+    [
+      "var x: Int? { @available(*, deprecated) didSet {} }",
+      "variable_declaration",
+    ],
+    ["func f() { @Wrapper var x: Int { didSet {} } }", "function_declaration"],
     ["struct S { var x: Int { didSet {} } }", "struct_declaration"],
+  ]);
+});
+
+test("A binding of empty tuples needs neither an annotation nor a value", () => {
+  assertStatements([
+    ["let ()", "constant_declaration"],
+    ["var ((), a: ()), b = 1", "variable_declaration"],
+    ["let a = 1, ()\n(b)", "constant_declaration", "parenthesized_expression"],
+    ["_const let (), a = 1", "constant_declaration"],
+    ["let (a, ())", "error"],
+    ["let ((), _)", "error"],
+    ["let () { a }", "error"],
   ]);
 });
 
@@ -1787,9 +2307,48 @@ test("A condition ends before a block unless the next line needs a trailing clos
     ["guard a { b }.ok else {}", "guard_statement"],
     ["guard a({ b }) else {}", "guard_statement"],
     ["guard a { b }, ok else {}", "guard_statement"],
+    ["guard let a = copy else {}", "guard_statement"],
+    ["guard consume /* c */\nelse {}", "guard_statement"],
+    ["guard a == 1.5e3 else {}", "guard_statement"],
+    ["if a == 1e3 {}", "if_statement"],
     ["if a { b }\n{ c }", "if_statement"],
+    ["func f() {\nif a { b }\n{ c }()\n}", "error"],
+    ["func f() {\nif 1 { b }\n{ c }()\n}", "function_declaration"],
+    ["if a { (B) -> C }", "if_statement"],
+    ["if \\.a { b } + c {}", "if_statement"],
+    ["if a { b }/c {}", "if_statement"],
+    ["if a { /}/ }\n.b {}", "if_statement"],
     ["if a { b }\n, c { d }", "if_statement"],
     ["for a in b { c }\nwhere d { e }", "for_statement"],
+  ]);
+});
+
+test("In a condition, a brace that ends its line opens the body", () => {
+  assertStatements([
+    ["if a { b\n}.c {}", "if_statement"],
+    ["if a { /**/ b in\nc\n} == d {}", "if_statement"],
+    ["if a(f {\nb\n}) {}", "if_statement"],
+    ["repeat {} while a {\nb\n}.c", "repeat_while_statement"],
+    ["if a {\nb\n}.c {}", "error"],
+    ["if a { // comment\nb\n}.c {}", "error"],
+    ["if a { /*\n*/ b in c } == d {}", "error"],
+    ["while a, b(c) {\n}, d {}", "error"],
+    ["for a in b {\nc\n}\nwhere d {}", "error"],
+    ["guard let a = b {\nc\n}.d else {}", "error"],
+    ["do {} catch a {\nb\n}, c {}", "error"],
+  ]);
+});
+
+test("A closure cannot start the first condition or a loop sequence", () => {
+  assertStatements([
+    ["if { a }() {}", "error"],
+    ["if ({ a }()) {}", "if_statement"],
+    ["if a, { b }() {}", "if_statement"],
+    ["guard { a }() else {}", "error"],
+    ["while { a }() {}", "error"],
+    ["repeat {} while { a }()", "error"],
+    ["for a in { b }() {}", "error"],
+    ["for a in b where { c }() {}", "for_statement"],
   ]);
 });
 
@@ -1807,6 +2366,58 @@ test("A macro without an argument clause takes the first block in a condition", 
     ["for x in #a {}", "error"],
     ["switch #a { case _: break }", "error"],
     ["switch #a {} { case _: break }", "switch_expression"],
+  ]);
+});
+
+test("A source literal leaves the following block to its statement", () => {
+  for (const name of [
+    "column",
+    "dsohandle",
+    "file",
+    "fileID",
+    "filePath",
+    "function",
+    "line",
+  ]) {
+    assertStatements([
+      [`if a == #${name} {}`, "if_statement"],
+      [`let a = #${name} { b }`, "error"],
+      [`struct S {\n#${name}\n}`, "error"],
+      [`@A #${name}`, "error"],
+    ]);
+  }
+  assertStatements([
+    ["for a in #function {}", "for_statement"],
+    ["switch #line { default: a }", "switch_expression"],
+    ["#file", "macro_expansion"],
+    ["#file\n.a", "member_expression"],
+    ["f(\n#line\n)", "call_expression"],
+    ["#line", "error"],
+    ["f { #line }", "error"],
+    ["#selector(a) { b }", "trailing_closure_call"],
+    ["#selector(a) {} {}", "error"],
+    ["#selector", "error"],
+    ["if a == #keyPath(b) {}", "if_statement"],
+  ]);
+});
+
+test("A diagnostic takes one string and the rest of its line as a separate item", () => {
+  assertStatements([
+    ['#warning("a")\n.b', "macro_expansion", "implicit_member_expression"],
+    ['#warning("a") // b\n(c)', "macro_expansion", "parenthesized_expression"],
+    ['a; #warning("b")', "identifier", "macro_expansion"],
+    ['struct S {\n#warning("a")\n}', "struct_declaration"],
+    ['enum E {\ncase a\n#warning("b")\n}', "enum_declaration"],
+    ['protocol P {\n#warning("a")\n}', "protocol_declaration"],
+    ['#warning("a"); b', "error"],
+    ['f { #warning("a") }', "error"],
+    ['@A #warning("b")', "error"],
+    ['public #warning("a")', "error"],
+    ['a = #error("b")', "error"],
+    ['#warning\n("a")', "error"],
+    ["#warning(a)", "error"],
+    ['#warning("a", b)', "error"],
+    ['#warning("\\(a)")', "error"],
   ]);
 });
 
@@ -1871,6 +2482,10 @@ test("Words in front of a type start an operand only together with the type", ()
     ["let x = [(_ x: Int) -> Int]()", "error"],
     ["let x = [@Sendable (sending Int) -> Void]()", "constant_declaration"],
     ["let x = [@Sendable (Int...) -> Void]()", "constant_declaration"],
+    [
+      "let x = [(nonisolated(nonsending) () async -> sending A) -> B]()",
+      "constant_declaration",
+    ],
     ["let x = [(Int) -> (Int) -> Int]()", "constant_declaration"],
     ["let x = [(@escaping () -> Int) -> Void]()", "constant_declaration"],
     [
@@ -1934,6 +2549,31 @@ test("Type aliases and enum payloads exclude opaque types at any depth", () => {
   ]);
 });
 
+test("An optional mark after a boxed composition needs parentheses", () => {
+  assertStatements([
+    ["let a: any (A & B)? = nil", "constant_declaration"],
+    ["let a: (some A & B)! = nil", "constant_declaration"],
+    ["let a: any A?! = nil", "constant_declaration"],
+    ["let a: any A & B?.C", "constant_declaration"],
+    ["let a = [any A?]()", "constant_declaration"],
+    ["let a: any A & B? = nil", "error"],
+    ["let a: any A & ~B?", "error"],
+    ["func f(_ x: some A & B!) {}", "error"],
+    ["typealias A = any B & C?", "error"],
+    ["let a = [any A & B?]()", "error"],
+  ]);
+});
+
+test("A member on the line after the mark of a boxed type belongs to that type", () => {
+  assertStatements([
+    ["a\nlet b: any C?\n.D", "identifier", "constant_declaration"],
+    ["a\nlet b: some C?\n.D!", "identifier", "constant_declaration"],
+    ["a\nfunc f() -> any C?\n.D {}", "identifier", "function_declaration"],
+    ["a\nlet b = c as any C?\n.D", "identifier", "constant_declaration"],
+    ["a\nlet b: any C?\n.d()", "error"],
+  ]);
+});
+
 test("A composition allows some and any only before its first type", () => {
   assertStatements([
     ["typealias T = A & any", "error"],
@@ -1950,6 +2590,9 @@ test("Only a bound name can omit its value in a condition", () => {
     ["if let a: A, var b {}", "if_statement"],
     ["if let self {}", "if_statement"],
     ["if let (self, a) = b {}", "if_statement"],
+    ["if let $a {}", "if_statement"],
+    ["while let ($a, _) = b, var `$c` = d {}", "while_statement"],
+    ["if let $0 = a {}", "error"],
     ["if let (a) {}", "error"],
     ["if let _ {}", "error"],
     ["if case let a: A {}", "if_statement"],
@@ -1979,7 +2622,9 @@ test("The end of a case pattern separates patterns from expressions", () => {
     ["a? ./**/b", "member_expression"],
     ["a?\n./**/b", "member_expression"],
     ["a?(b)", "call_expression"],
+    ["a? (b)", "call_expression"],
     ["a? { b }", "trailing_closure_call"],
+    ["a?\n#if A\n.b\n#endif\n", "postfix_compilation_expression"],
     ["(a, b)", "tuple_pattern"],
     ["(a, b) as C", "type_casting_pattern"],
     ["a as C", "infix_expression"],
@@ -2024,9 +2669,76 @@ test("A name in a binding can be a postfix base but cannot stand for an expressi
     ["if case let self[0] = value {}", "if_statement"],
     ["if case let self[x] = value {}", "error"],
     ["if case let f(x.hashValue) = value {}", "if_statement"],
-    ["if case let f(x as Int) = value {}", "error"],
+    ["if case let f(x + 1) = value {}", "error"],
     ["if case let (a, x as Int + 1) = value {}", "error"],
   ]);
+});
+
+test("A call in a pattern is an enum case when an argument can only be a pattern", () => {
+  const parser = createParser();
+  for (const [type, patterns] of [
+    [
+      "enum_case_pattern",
+      [
+        "a(let b)",
+        "a(1, b: var c)",
+        "a(is B)",
+        "a(_)",
+        "a(b?)",
+        "a((b, _))",
+        "a(b(let c))",
+        "a(b, (c(d?), e))",
+        "a(let b)?",
+        "a(let b) as C",
+        "(a(let b), 1)",
+        "let a(b)",
+        "let a(b.c, d)",
+        "let a(b as C)?",
+        "let a(b?)",
+        "let a(_)",
+      ],
+    ],
+    [
+      "call_expression",
+      [
+        "a()",
+        "a()?",
+        "a(1)",
+        "a(b)?",
+        "a(.b)",
+        "a((b, c))",
+        "a(b?.c)",
+        "a(b) as C",
+        "let a()",
+        "let a(1)",
+        "let a(b.c)",
+      ],
+    ],
+  ])
+    for (const pattern of patterns) {
+      const root = parser.parse(`switch x { case ${pattern}: y }`).rootNode;
+      assert.equal(root.hasError, false, pattern);
+      const [call] = root.descendantsOfType([
+        "call_expression",
+        "enum_case_pattern",
+      ]);
+      assert.equal(call.type, type, pattern);
+    }
+  for (const invalid of [
+    "a\n(let b)",
+    "a<B>(let c)",
+    "a(let b).c",
+    "a(let b)(c)",
+    "a(let b) + c",
+    "[a(let b)]",
+    "self(let a)",
+    "self.a(let b)",
+  ])
+    assert.equal(
+      parser.parse(`switch x { case ${invalid}: y }`).rootNode.hasError,
+      true,
+      invalid,
+    );
 });
 
 test("Casts in a binding start at the pattern being cast", () => {
@@ -2050,14 +2762,62 @@ test("Casts in a binding start at the pattern being cast", () => {
   }
 });
 
-test("Value branches require a single expression or throw, and if needs else", () => {
+test("A body can consist of a conditional value behind try, await or unsafe", () => {
+  assertStatements([
+    [
+      "func f() throws -> A { try if a { b } else { c } }",
+      "function_declaration",
+    ],
+    [
+      "func f() async -> A { await switch a { default: b }; }",
+      "function_declaration",
+    ],
+    [
+      "let x = { a in try await if a { b } else { c } as A }",
+      "constant_declaration",
+    ],
+    ["var x: A { unsafe if a { b } else { c } }", "variable_declaration"],
+    [
+      "var x: A { get throws { try if a { b } else { c } } }",
+      "variable_declaration",
+    ],
+    [
+      "struct S { subscript(a: A) -> B { unsafe if a { b } else { c } } }",
+      "struct_declaration",
+    ],
+    [
+      "struct S { var x: A { borrow { unsafe if a { b } else { c } } } }",
+      "struct_declaration",
+    ],
+    [
+      "func f() -> A {\n#if B\nunsafe if a { b } else { c }\n#else\nd\n#endif\n}",
+      "function_declaration",
+    ],
+    ["func f() -> A { let a = b; unsafe if a { b } else { c } }", "error"],
+    ["func f() throws { try if a { b } else { c } }", "error"],
+    ["struct S { init() { unsafe if a { b } else { c } } }", "error"],
+    ["do { unsafe if a { b } else { c } }", "error"],
+    ["unsafe if a { b } else { c }", "error"],
+  ]);
+});
+
+test("A value branch is one value or statements that end in throw or fallthrough", () => {
   assertStatements([
     ["if ok { a(); b() }", "if_statement"],
     ["let x = unsafe if true { 1 }", "error"],
     ["let x = if true { 1 } else { 2 }", "constant_declaration"],
     ["let x = (if true { 1 } else { 2 })", "error"],
+    ["let x = if a { (@B C).self } else { d }", "constant_declaration"],
+    ["let x = if a { @B C } else { d }", "error"],
     ["let x = if true { print(1); 2 } else { 0 }", "error"],
     ["let x = if ok { a } else { throw b }", "constant_declaration"],
+    ["let x = if ok { a } else { b(); throw c }", "constant_declaration"],
+    [
+      "let x = if ok { if a { b }; throw c } else { d }",
+      "constant_declaration",
+    ],
+    ["let x = if ok { throw a; b } else { c }", "error"],
+    ["let x = if ok { a(); return } else { b }", "error"],
     ["let x = if ok { a } else { b } as T", "constant_declaration"],
     ["let x = if ok { a } else { b } as? T", "error"],
     ["x = if ok { a } else { b }", "infix_expression"],
@@ -2071,6 +2831,39 @@ test("Value branches require a single expression or throw, and if needs else", (
     ["if let a = if ok { x } else { nil } { print(a) }", "if_statement"],
     ["let x = switch 1 { default: 1 }", "constant_declaration"],
     ["let x = switch 1 { default: a(); b() }", "error"],
+    [
+      "let x = switch 1 { case 1: a(); fallthrough; default: b }",
+      "constant_declaration",
+    ],
+    [
+      'let x = if ok {\n#warning("a")\n1\n#warning("b")\n} else { 2 }',
+      "constant_declaration",
+    ],
+    [
+      "let x = if ok {\n#if A\n1\n#else\nthrow b\n#endif\n} else { 2 }",
+      "constant_declaration",
+    ],
+    [
+      "let x = switch 1 {\ndefault:\n#if swift(>=7)\na b\n#elseif A\n1\n#endif\n}",
+      "constant_declaration",
+    ],
+    [
+      'let x = if ok { 1\n#if A\n#warning("a")\n#endif\n} else { 2 }',
+      "constant_declaration",
+    ],
+    ["let x = if ok {\n#if A\n1\n2\n#endif\n} else { 2 }", "error"],
+    [
+      "let x = if ok {\n#if A\na()\n#endif\nthrow b\n} else { c }",
+      "constant_declaration",
+    ],
+    [
+      "let x = if ok {\n#if A\nlet a = b\n#endif\n1\n} else { 2 }",
+      "constant_declaration",
+    ],
+    [
+      "let x = if ok { a()\n#if A\nthrow b\n#else\nthrow c\n#endif\n} else { d }",
+      "constant_declaration",
+    ],
     [
       "func f() -> T { return switch x { case 1: a; default: b } }",
       "function_declaration",
@@ -2092,6 +2885,10 @@ test("Observers, coroutine yields and borrowing accessors constrain the property
       "struct_declaration",
     ],
     ["var v: T { _read { yield () } }", "error"],
+    [
+      "var v: T { _read { let n = if ok { yield a; throw b } else { c } } }",
+      "variable_declaration",
+    ],
     ["var v: T { _read { let n = if ok { yield(a) } else { b } } }", "error"],
     [
       "struct S { var v = 0; var x: Int { borrow { return v } consuming mutate { return &v } } }",
@@ -2113,6 +2910,11 @@ test("A variadic parameter limits its modifiers, default and successor", () => {
     ["typealias T = (Int..., Int...) -> Int", "error"],
     ["typealias T = (inout Int...) -> Int", "error"],
     ["typealias T = (Int..., Int) -> Int", "typealias_declaration"],
+    ["typealias T = ((Int...), Int) -> Int", "typealias_declaration"],
+    ["let x: (_ a: ((Int...))) -> Int", "constant_declaration"],
+    ["typealias T = ((Int...), Int...) -> Int", "error"],
+    ["typealias T = ((_: Int...)) -> Int", "error"],
+    ["typealias T = ((Int...))", "error"],
     ["func f(_ x: inout Int...) {}", "error"],
     ["func f(_ x: Int... = []) {}", "error"],
     ["func f(_ x: Int...) {}", "function_declaration"],
@@ -2129,15 +2931,34 @@ test("A variadic parameter limits its modifiers, default and successor", () => {
   ]);
 });
 
-test("A trailing comma or an underscore label does not create a single-element tuple", () => {
+test("A single element forms a tuple only as a labeled pack expansion", () => {
   assertStatements([
     ["(_: 1)", "parenthesized_expression"],
     ["(1,)", "parenthesized_expression"],
     ["(_: +,)", "parenthesized_expression"],
+    ["(repeat a)", "parenthesized_expression"],
+    ["(_: repeat a)", "parenthesized_expression"],
+    ["(_: repeat a,)", "parenthesized_expression"],
+    ["(label: repeat a)", "tuple_expression"],
+    ["(label: repeat a,)", "tuple_expression"],
     ["(label: 1)", "error"],
     ["(label: 1,)", "error"],
+    ["(label: try repeat a)", "error"],
     ["()", "tuple_expression"],
     ["(_: 1, label: 2,)", "tuple_expression"],
+  ]);
+});
+
+test("Parameters of a function type take labels only where an expression can start", () => {
+  assertStatements([
+    ["[(a: A, B, c: inout C) -> D]()", "call_expression"],
+    ["[((a: @escaping () -> A) async -> B) -> C]()", "call_expression"],
+    ["((a: A) -> B).self", "member_expression"],
+    ["let x: (a: A) -> B", "error"],
+    ["[@C (a: A) -> B]()", "error"],
+    ["[((a: A)) -> B]()", "error"],
+    ["[(_ a: A) -> B]()", "error"],
+    ["[(a: A...) -> B]()", "error"],
   ]);
 });
 
@@ -2206,6 +3027,12 @@ test("Combined specifiers keep the restrictions of their parameter position", ()
     ["func f(_ x: isolated inout A...) {}", "error"],
     ["struct S { subscript(x: inout isolated A) -> Int { 0 } }", "error"],
     ["func f() -> sending isolated A {}", "error"],
+    ["func f<T>(_ x: T) -> sending where T: A {}", fn],
+    ["func f<T>(_ x: T) -> _const where T: A {}", fn],
+    [
+      "protocol P { func f() -> sending\nfunc g() -> sending }",
+      "protocol_declaration",
+    ],
     ["typealias F = (inout _const A) -> Void", "error"],
     ["typealias F = (_: inout _const A) -> Void", "typealias_declaration"],
     ["let x = [(inout isolated A) -> Int]()", "constant_declaration"],
@@ -2215,9 +3042,14 @@ test("Combined specifiers keep the restrictions of their parameter position", ()
       "error",
     ],
     [
-      "let x = [(nonisolated(nonsending) sending () async -> Void) -> Int]()",
+      "let x = [(nonisolated(nonsending) sending @escaping () async -> Void) -> Int]()",
       "constant_declaration",
     ],
+    [
+      "let x = [() -> nonisolated(nonsending) sending () async -> Void]()",
+      "constant_declaration",
+    ],
+    ["let x = [nonisolated(nonsending) sending () async -> Void]()", "error"],
   ]);
 });
 
@@ -2282,6 +3114,19 @@ test("Inout belongs on a parameter and an address needs a matching syntactic con
     ["func f(_ y: inout Int) { inout x = &y }", "error"],
     ["func f(_ y: inout Int) { let x = &y }", "error"],
     ["func f(_ y: inout Int) { return &y }", "error"],
+    ["func f(_ y: inout Int) { &y }", "error"],
+    [
+      "struct S { var x: Int { borrow { a } mutate { f()\n&a } } }",
+      "struct_declaration",
+    ],
+    [
+      "struct S { var x: Int { borrow { a } mutate { if b { return unsafe &a }; unsafe &c } } }",
+      "struct_declaration",
+    ],
+    [
+      "struct S { var x: Int { _read { yield a } _modify { yield unsafe &a } } }",
+      "struct_declaration",
+    ],
     [
       "struct S { var x: Int { borrow { return a } mutate { if flag { return &a } else { return &b } } } }",
       "struct_declaration",
@@ -2296,7 +3141,59 @@ test("Inout belongs on a parameter and an address needs a matching syntactic con
       "function_declaration",
     ],
     ["f(x: &y)", "call_expression"],
+    ['"\\(&y, x: &y)"', "string_literal"],
+    ["f((&y))", "error"],
+    ["f(unsafe &y)", "error"],
+    ["f((&.y))", "error"],
     ["let x = a & b", "constant_declaration"],
+  ]);
+});
+
+test("An address outside a call needs an infix operator beside it or a pattern around it", () => {
+  assertStatements([
+    ["guard &a == b else { return }", "guard_statement"],
+    ["f(a, &b == c)", "call_expression"],
+    ["x = a == &b ? c : d", "conditional_expression"],
+    ["x = &a", "error"],
+    ["x = (&a) == b", "error"],
+    ["x = &a as T", "error"],
+    ["x = a ? &b : c", "error"],
+    ["x = a == & b", "error"],
+    ["f(&a as T)", "error"],
+    ["f(&a = b)", "error"],
+    ["f(&a ? b : c)", "error"],
+    ["if case &a = b {}", "if_statement"],
+    ["do {} catch &a {}", "do_statement"],
+    ["if case let .a(&b.c) = d {}", "if_statement"],
+    ["if case let .a(&b) = d {}", "error"],
+    ["if case unsafe &a as T = b {}", "if_statement"],
+    ["if case &a as T as U = b {}", "error"],
+  ]);
+});
+
+test("An infix operator can follow every form of an address", () => {
+  assertStatements([
+    ["x = &`a b`.0 - y", "infix_expression"],
+    ["x = &self.a!.b[c, d](e) - y", "infix_expression"],
+    ["x = &(a).b { c }.d - y", "infix_expression"],
+    ["x = &A::B<[C]>.d - y", "infix_expression"],
+    ["x = &a // b\n  .c\n  - y", "infix_expression"],
+    ["x = &a .+. b", "infix_expression"],
+    ["x = &a</b", "infix_expression"],
+    ["f(&a < b, c > 1)", "call_expression"],
+    ["x = &a -b", "error"],
+    ["x = &a+", "error"],
+    ["x = &a\n-b", "error"],
+    ["x = &A<B>\ny", "error"],
+  ]);
+});
+
+test("A subscript takes no address as an argument", () => {
+  assertStatements([
+    ["a[&b]", "error"],
+    ["a[b: &c]", "error"],
+    ["let k = \\A.[&b]", "error"],
+    ["a[f(&b), &b == c]", "subscript_expression"],
   ]);
 });
 

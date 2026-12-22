@@ -1,9 +1,34 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { buildParser, createTreeSitter } from "../scripts/tree-sitter.js";
+import {
+  buildParser,
+  createTreeSitter,
+  root as repository,
+} from "../scripts/tree-sitter.js";
 import { createParser } from "./support/parser.js";
+
+test("Nodes that always have a child without a field require one in the node types", () => {
+  const types = JSON.parse(
+    readFileSync(join(repository, "src/node-types.json"), "utf8"),
+  );
+  for (const name of [
+    "await_expression",
+    "case_condition",
+    "condition_list",
+    "constant_declaration",
+    "for_statement",
+    "ownership_expression",
+    "parenthesized_expression",
+    "throw_statement",
+    "try_expression",
+    "yield_statement",
+  ]) {
+    const node = types.find((entry) => entry.type === name && entry.named);
+    assert.equal(node.children.required, true, name);
+  }
+});
 
 test("A grouped parameter's type field belongs only to its tuple element", () => {
   const parser = createParser();
@@ -18,6 +43,52 @@ test("A grouped parameter's type field belongs only to its tuple element", () =>
       .descendantsOfType("tuple_type_element")
       .map((element) => element.childForFieldName("type")?.text),
     ["(inout Int)", "inout Int", "(sending Int)", "sending Int"],
+  );
+});
+
+test("A macro's name field does not reach the call that adds a trailing closure", () => {
+  const root = createParser().parse("#m { a }\n#m\n{ a } b: { c }").rootNode;
+  const calls = root.descendantsOfType("trailing_closure_call");
+  assert.deepEqual(
+    calls.map((call) => [
+      call.childForFieldName("name"),
+      call.childForFieldName("function")?.childForFieldName("name")?.text,
+    ]),
+    [
+      [null, "m"],
+      [null, "m"],
+    ],
+  );
+});
+
+test("The text field of a quoted name belongs only to its identifier", () => {
+  const parser = createParser();
+  for (const [source, name] of [
+    ["@available(`swift` 5.0) func f() {}", "swift"],
+    ["@inline(`never`) func f() {}", "never"],
+    ["func f<`T`>() {}", "T"],
+    ["var x: `M`::A", "M"],
+    ["#if `os`(iOS)\n#endif", "os"],
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const holders = [];
+    const visit = (node) => {
+      const text = node.childForFieldName("text");
+      if (text) holders.push([node.type, text.text]);
+      node.namedChildren.forEach(visit);
+    };
+    visit(root);
+    assert.deepEqual(holders, [["identifier", name]], source);
+  }
+});
+
+test("An associated value starts at its label or type after a line break, space or comment", () => {
+  const source = "enum E { case a(\n_ b: Int, C, /* d */ e: F) }";
+  const root = createParser().parse(source).rootNode;
+  assert.deepEqual(
+    root.descendantsOfType("tuple_type_element").map((node) => node.text),
+    ["_ b: Int", "C", "e: F"],
   );
 });
 
@@ -37,6 +108,7 @@ test("Recovery stops before the next declaration after a malformed item", () => 
     "var v: T { _read { yield&x } }",
     "let r = #/[\\d-a]/#",
     "let r = #/(?C#a)/#",
+    'let r = #/(?C"")/#',
     "let r = /\\c/",
     "let r = #/[\\Qabc/# // \\E]/#",
   ]) {
@@ -181,6 +253,41 @@ test("Escaped slashes inside a regex quote or payload cannot close the enclosing
     const root = parser.parse(source).rootNode;
     assert.equal(root.hasError, false, source);
     assert.deepEqual(leaves(root.descendantsOfType(type)[0]), expected, source);
+  }
+});
+
+test("Regex backslashes keep their escapes, literal text and closing delimiter apart", () => {
+  const parser = createParser();
+  for (const [source, ...expected] of [
+    ["/\\Q\\\\E/", "\\Q", "\\", "\\E"],
+    ["#/\\Q\\\\\\E/#", "\\Q", "\\", "\\", "\\E"],
+    ["#/\\c\\\\)/#", "\\c", "\\", "\\)"],
+    ["#/\\c\\C-a/#", "\\c", "\\", "C", "-", "a"],
+    ["#/\\M-\\C-a/#", "\\M-", "\\C-", "a"],
+    ["#/\\ \u0301\\\0/#", "\\ \u0301", "\\\0"],
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.deepEqual(
+      leaves(root.descendantsOfType("regex_pattern")[0]),
+      expected,
+      source,
+    );
+  }
+});
+
+test("A mark cannot extend the delimiter that opens a regex payload", () => {
+  const parser = createParser();
+  for (const pattern of [
+    "\\p{\u0301L}",
+    "\\N{\u0301}",
+    "[:\u0301alpha:]",
+    "(*:\u0301a)",
+    "(?C'\u0301a')",
+    "(?{\u0301a})",
+  ]) {
+    const root = parser.parse(`#/${pattern}/#`).rootNode;
+    assert.equal(root.hasError, true, pattern);
   }
 });
 
@@ -625,13 +732,15 @@ function leaves(n) {
 
 test("backticks delimit identifier text and dollar names stay whole", () => {
   const root = createParser().parse(
-    "let `any`: `Type` = `two words`\nlet f = { $0 + 1 }\nlet x = $label\n",
+    "let `any`: `Type` = `two words`\nlet `//a` = `/*b*/ c`\nlet f = { $0 + 1 }\nlet x = $label\n",
   ).rootNode;
   assert.equal(root.hasError, false);
   assert.deepEqual(root.descendantsOfType("identifier").map(leaves), [
     ["`", "any", "`"],
     ["`", "Type", "`"],
     ["`", "two words", "`"],
+    ["`", "//a", "`"],
+    ["`", "/*b*/ c", "`"],
     ["f"],
     ["$0"],
     ["x"],
@@ -679,9 +788,9 @@ test("repeated precedence group attributes retain source order", () => {
   );
 });
 
-test("condition and availability versions keep each component and dot", () => {
+test("condition, availability and attribute versions keep each component and dot", () => {
   const root = createParser().parse(
-    "#if compiler(>=10.42) && canImport(A, _version: 1)\n#endif\n#if canImport(A, _version: 1.2)\n#endif\nif #available(macOS 13.1, OSX 0.0.0, macOS 4294967296, *) {}\n",
+    "#if compiler(>=10.42) && canImport(A, _version: 1)\n#endif\n#if canImport(A, _version: 1.2)\n#endif\nif #available(macOS 13.1, OSX 0.0.0, macOS 4294967296, *) {}\n@backDeployed(before: macOS 12.0.1) func f() {}\n",
   ).rootNode;
   assert.equal(root.hasError, false);
   assert.deepEqual(root.descendantsOfType("version").map(leaves), [
@@ -691,10 +800,11 @@ test("condition and availability versions keep each component and dot", () => {
     ["13", ".", "1"],
     ["0", ".", "0", ".", "0"],
     ["4294967296"],
+    ["12", ".", "0", ".", "1"],
   ]);
   assert.deepEqual(
     root.descendantsOfType("availability_argument").map((node) => node.text),
-    ["macOS 13.1", "OSX 0.0.0", "macOS 4294967296"],
+    ["macOS 13.1", "OSX 0.0.0", "macOS 4294967296", "macOS 12.0.1"],
   );
 });
 

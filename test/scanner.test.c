@@ -212,6 +212,7 @@ static void a_location_setting_needs_no_saved_state(void) {
 }
 
 static void unchecked_calls_round_trip_until_the_directive_ends(void) {
+  const bool valid[TOKEN_COUNT] = {[DIRECTIVE_END] = true};
   Scanner scanner = {0}, restored = {0};
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   Input input = {
@@ -241,7 +242,7 @@ static void unchecked_calls_round_trip_until_the_directive_ends(void) {
   assert(
     !memcmp(restored.unchecked, scanner.unchecked, scanner.unchecked_bytes)
   );
-  assert(directive_end(&restored, &input.lexer, DIRECTIVE_END));
+  assert(directive_end(&restored, &input.lexer, valid, DIRECTIVE_END));
   assert(!restored.unchecked_bytes && !restored.operand && restored.bytes == 3);
   tree_sitter_swift_external_scanner_deserialize(&restored, bytes, length - 1);
   assert(!restored.bytes && !restored.levels);
@@ -249,6 +250,7 @@ static void unchecked_calls_round_trip_until_the_directive_ends(void) {
 
 static void
 nested_branches_restore_the_outer_match_and_share_the_byte_limit(void) {
+  const bool valid[TOKEN_COUNT] = {[ELSE_END] = true, [ENDIF_END] = true};
   Scanner scanner = {0}, restored = {0};
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   Input input = {
@@ -282,14 +284,14 @@ nested_branches_restore_the_outer_match_and_share_the_byte_limit(void) {
   assert(restored.bytes == length && restored.levels == scanner.levels);
   assert(restored.depth == 1 && restored.stack[0].suspended);
   while (restored.levels > 2)
-    assert(directive_end(&restored, &input.lexer, ENDIF_END));
+    assert(directive_end(&restored, &input.lexer, valid, ENDIF_END));
   pop(&restored);
   assert(skip_branch(&restored));
-  assert(directive_end(&restored, &input.lexer, ENDIF_END));
+  assert(directive_end(&restored, &input.lexer, valid, ENDIF_END));
   assert(!skip_branch(&restored));
-  assert(directive_end(&restored, &input.lexer, ELSE_END));
+  assert(directive_end(&restored, &input.lexer, valid, ELSE_END));
   assert(skip_branch(&restored));
-  assert(directive_end(&restored, &input.lexer, ENDIF_END));
+  assert(directive_end(&restored, &input.lexer, valid, ENDIF_END));
   assert(!restored.bytes && !restored.levels);
   tree_sitter_swift_external_scanner_deserialize(&restored, bytes, 2);
   assert(!restored.bytes && !restored.levels);
@@ -416,6 +418,30 @@ static void string_lookahead_stops_before_braces_and_interpolation(void) {
   }
 }
 
+static void a_code_block_opens_without_reading_past_its_first_line(void) {
+  Scanner scanner = {0};
+  Input input = {
+    .source = "\n// a\nb",
+    .lexer = {
+      .lookahead = '\n',
+      .advance = mock_advance,
+      .mark_end = mock_mark_end,
+      .eof = mock_eof
+    }
+  };
+  const bool valid[TOKEN_COUNT] = {
+    [CONTINUATION] = true,
+    [LINE_BREAK] = true,
+    [DIAGNOSTIC_POUND] = true,
+    [STRING_OPEN] = true
+  };
+  assert(
+    tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid)
+  );
+  assert(input.lexer.result_symbol == CONTINUATION);
+  assert(input.end == 1 && input.offset == 1);
+}
+
 static void block_comment_lookahead_keeps_the_next_operator_separated(void) {
   Scanner scanner = {0}, restored = {0};
   Input input = {
@@ -438,6 +464,7 @@ static void block_comment_lookahead_keeps_the_next_operator_separated(void) {
 }
 
 int main(void) {
+  a_code_block_opens_without_reading_past_its_first_line();
   block_comment_lookahead_keeps_the_next_operator_separated();
   string_lookahead_stops_before_braces_and_interpolation();
   a_location_setting_needs_no_saved_state();

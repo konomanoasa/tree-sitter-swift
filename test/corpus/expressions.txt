@@ -1410,9 +1410,87 @@ f(repeat each a + b, try repeat g(each c))
                     (identifier)))))))))))
 
 ==================
-A cast can follow a switch expression
+A compilation condition selects the value of a branch
+==================
+let x = if a {
+  #if B
+  1
+  #else
+  if c { 2 } else { 3 }
+  #endif
+} else { 4 }
+---
+
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (if_expression
+        conditions: (condition_list
+          (identifier))
+        consequence: (code_block
+          (conditional_compilation_block
+            (if_directive
+              condition: (identifier)
+              (integer_literal
+                (decimal_digits)))
+            (else_directive
+              (if_expression
+                conditions: (condition_list
+                  (identifier))
+                consequence: (code_block
+                  (integer_literal
+                    (decimal_digits)))
+                alternative: (code_block
+                  (integer_literal
+                    (decimal_digits)))))))
+        alternative: (code_block
+          (integer_literal
+            (decimal_digits)))))))
+
+==================
+Statements before throw or fallthrough do not give a branch its value
+==================
+let x = switch a {
+case b:
+  if c { d } else { e }
+  fallthrough
+default:
+  let f = g
+  throw f
+}
+---
+
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (switch_expression
+        value: (identifier)
+        (switch_case
+          (case_item
+            pattern: (identifier))
+          (if_statement
+            conditions: (condition_list
+              (identifier))
+            consequence: (code_block
+              (identifier))
+            alternative: (code_block
+              (identifier)))
+          (fallthrough_statement))
+        (switch_case
+          (constant_declaration
+            (pattern_binding
+              pattern: (identifier)
+              value: (identifier)))
+          (throw_statement
+            (identifier)))))))
+
+==================
+A cast follows a conditional expression and the keyword before it
 ==================
 let a = switch b { case _: c } as D
+a = try if b { c } else { d } as E
 ---
 
 (source_file
@@ -1427,4 +1505,72 @@ let a = switch b { case _: c } as D
               pattern: (wildcard_pattern))
             (identifier)))
         operand: (type_identifier
-          name: (identifier))))))
+          name: (identifier)))))
+  (infix_expression
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (try_expression
+      (if_expression
+        conditions: (condition_list
+          (identifier))
+        consequence: (code_block
+          (identifier))
+        alternative: (code_block
+          (identifier))))
+    operand: (type_identifier
+      name: (identifier))))
+
+==================
+An infix operator and a pattern take an address like a call does
+==================
+if context == &a {}
+b += try &a.c - d
+switch e { case &a, (&b, 1), .c(&d): f }
+---
+
+(source_file
+  (if_statement
+    conditions: (condition_list
+      (infix_expression
+        operand: (identifier)
+        operator: (infix_operator)
+        operand: (prefix_expression
+          operator: (prefix_operator)
+          operand: (identifier))))
+    consequence: (code_block))
+  (infix_expression
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (try_expression
+      (prefix_expression
+        operator: (prefix_operator)
+        operand: (member_expression
+          base: (identifier)
+          member: (identifier))))
+    operator: (infix_operator)
+    operand: (identifier))
+  (switch_expression
+    value: (identifier)
+    (switch_case
+      (case_item
+        pattern: (prefix_expression
+          operator: (prefix_operator)
+          operand: (identifier)))
+      (case_item
+        pattern: (tuple_pattern
+          (tuple_pattern_element
+            pattern: (prefix_expression
+              operator: (prefix_operator)
+              operand: (identifier)))
+          (tuple_pattern_element
+            pattern: (integer_literal
+              (decimal_digits)))))
+      (case_item
+        pattern: (enum_case_pattern
+          name: (identifier)
+          (associated_pattern
+            (case_pattern_element
+              pattern: (prefix_expression
+                operator: (prefix_operator)
+                operand: (identifier))))))
+      (identifier))))
