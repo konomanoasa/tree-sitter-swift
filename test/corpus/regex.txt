@@ -9,25 +9,41 @@ Alternation contains a quantified character class inside its left group
     (regex_open)
     pattern: (regex_pattern
       body: (regex_alternation
-        (regex_sequence
-          (regex_group
-            opening: (regex_group_open)
-            body: (regex_pattern
-              body: (regex_sequence
-                (regex_quantification
+        (regex_concatenation
+          (regex_capturing_group
+            body: (regex_alternation
+              (regex_concatenation
+                (regex_repetition
                   operand: (regex_character_class
-                    (regex_class_set
-                      (regex_class_range
-                        start: (regex_character)
-                        end: (regex_character))))
-                  quantifier: (regex_quantifier))))
-            closing: (regex_group_close)))
-        (regex_sequence
+                    body: (regex_class_range
+                      start: (regex_class_character)
+                      end: (regex_class_character)))
+                  quantifier: (regex_quantifier
+                    amount: (regex_quant_amount)))))))
+        (regex_concatenation
           (regex_character_class
-            (regex_class_set
-              (regex_class_range
-                start: (regex_character)
-                end: (regex_character)))))))
+            body: (regex_class_range
+              start: (regex_class_character)
+              end: (regex_class_character))))))
+    (regex_close)))
+
+==================
+A match start reset between characters is distinct from the surrounding anchors
+==================
+#/^a\Kb$/#
+---
+
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_anchor)
+          (regex_literal_character)
+          (regex_match_reset)
+          (regex_literal_character)
+          (regex_anchor))))
     (regex_close)))
 
 ==================
@@ -40,9 +56,10 @@ An unresolved named backreference retains its reference name
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_backreference
-          name: (regex_reference_name))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_backreference
+            name: (regex_group_name)))))
     (regex_close)))
 
 ==================
@@ -64,11 +81,12 @@ A trailing hyphen remains a class character
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_character_class
-          (regex_class_set
-            (regex_character)
-            (regex_character)))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_character_class
+            body: (regex_class_union
+              (regex_class_character)
+              (regex_class_character))))))
     (regex_close)))
 
 ==================
@@ -82,17 +100,19 @@ An extended literal owns ignored whitespace and a line comment in its pattern
 (source_file
   (regex_literal
     (regex_open)
-    (regex_whitespace)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_whitespace)
-        (regex_quantification
-          operand: (regex_character)
-          quantifier: (regex_quantifier))
-        (regex_whitespace)
-        (regex_comment
-          (regex_comment_content))
-        (regex_whitespace)))
+      (regex_multiline_start)
+      (regex_verbose_whitespace)
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_repetition
+            operand: (regex_literal_character)
+            quantifier: (regex_quantifier
+              amount: (regex_quant_amount)))
+          (regex_verbose_whitespace)
+          (regex_verbose_comment
+            (regex_comment_content))))
+      (regex_verbose_whitespace))
     (regex_close)))
 
 ==================
@@ -105,22 +125,19 @@ A scoped option changes whitespace inside a class range
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_group
-          opening: (regex_group_open)
-          kind: (regex_group_specifier
-            enable: (regex_flags))
-          body: (regex_pattern
-            body: (regex_sequence
-              (regex_character_class
-                (regex_class_set
-                  (regex_class_range
-                    start: (regex_character)
-                    (regex_whitespace)
-                    (regex_whitespace)
-                    end: (regex_character))))))
-          closing: (regex_group_close))
-        (regex_character)))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_scoped_flags_group
+            enable: (regex_flag_set)
+            body: (regex_alternation
+              (regex_concatenation
+                (regex_character_class
+                  body: (regex_class_range
+                    start: (regex_class_character)
+                    (regex_verbose_whitespace)
+                    (regex_verbose_whitespace)
+                    end: (regex_class_character))))))
+          (regex_literal_character))))
     (regex_close)))
 
 ==================
@@ -154,39 +171,32 @@ let r = #/(*UTF)(?x)(?<part>a+)\k<other>(?(<part>)b|c)(?C17)/#
       pattern: (identifier)
       value: (regex_literal
         (regex_open)
-        (regex_global_option
-          opening: (regex_group_open)
-          closing: (regex_group_close))
         pattern: (regex_pattern
-          body: (regex_sequence
-            (regex_option_setting
-              enable: (regex_flags))
-            (regex_group
-              opening: (regex_group_open)
-              kind: (regex_group_specifier
-                name: (regex_reference_name))
-              body: (regex_pattern
-                body: (regex_sequence
-                  (regex_quantification
-                    operand: (regex_character)
-                    quantifier: (regex_quantifier))))
-              closing: (regex_group_close))
-            (regex_backreference
-              name: (regex_reference_name))
-            (regex_conditional
-              opening: (regex_group_open)
-              (regex_group_open)
-              name: (regex_reference_name)
-              (regex_group_close)
-              consequence: (regex_sequence
-                (regex_character))
-              alternative: (regex_sequence
-                (regex_character))
-              closing: (regex_group_close))
-            (regex_callout
-              opening: (regex_group_open)
-              (regex_count)
-              closing: (regex_group_close))))
+          (regex_global_option
+            name: (regex_option_name))
+          body: (regex_alternation
+            (regex_concatenation
+              (regex_flag_setting
+                enable: (regex_flag_set))
+              (regex_named_capturing_group
+                name: (regex_group_name)
+                body: (regex_alternation
+                  (regex_concatenation
+                    (regex_repetition
+                      operand: (regex_literal_character)
+                      quantifier: (regex_quantifier
+                        amount: (regex_quant_amount))))))
+              (regex_backreference
+                name: (regex_group_name))
+              (regex_conditional_group
+                condition: (regex_reference_condition
+                  name: (regex_group_name))
+                yes_pattern: (regex_concatenation
+                  (regex_literal_character))
+                no_pattern: (regex_concatenation
+                  (regex_literal_character)))
+              (regex_callout
+                number: (regex_decimal_digits)))))
         (regex_close)))))
 
 ==================
@@ -203,27 +213,27 @@ let r = #/[[a-z]&&[^aeiou]]{2,4}?/#
       value: (regex_literal
         (regex_open)
         pattern: (regex_pattern
-          body: (regex_sequence
-            (regex_quantification
-              operand: (regex_character_class
-                left: (regex_class_set
-                  (regex_character_class
-                    (regex_class_set
-                      (regex_class_range
-                        start: (regex_character)
-                        end: (regex_character)))))
-                operator: (regex_set_operator)
-                right: (regex_class_set
-                  (regex_character_class
-                    (regex_class_set
-                      (regex_character)
-                      (regex_character)
-                      (regex_character)
-                      (regex_character)
-                      (regex_character)))))
-              quantifier: (regex_quantifier
-                minimum: (regex_count)
-                maximum: (regex_count)))))
+          body: (regex_alternation
+            (regex_concatenation
+              (regex_repetition
+                operand: (regex_character_class
+                  body: (regex_class_intersection
+                    left: (regex_character_class
+                      body: (regex_class_range
+                        start: (regex_class_character)
+                        end: (regex_class_character)))
+                    right: (regex_character_class
+                      body: (regex_class_union
+                        (regex_class_character)
+                        (regex_class_character)
+                        (regex_class_character)
+                        (regex_class_character)
+                        (regex_class_character)))))
+                quantifier: (regex_quantifier
+                  amount: (regex_quant_amount
+                    (regex_quant_range
+                      minimum: (regex_decimal_digits)
+                      maximum: (regex_decimal_digits))))))))
         (regex_close)))))
 
 ==================
@@ -236,12 +246,14 @@ A significant space is quantified and an escaped brace is a single escape
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_character)
-        (regex_quantification
-          operand: (regex_character)
-          quantifier: (regex_quantifier))
-        (regex_escape)))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_literal_character)
+          (regex_repetition
+            operand: (regex_literal_character)
+            quantifier: (regex_quantifier
+              amount: (regex_quant_amount)))
+          (regex_literal_escape))))
     (regex_close)))
 
 ==================
@@ -255,21 +267,19 @@ let r = #/[:x]/#
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_group
-          opening: (regex_group_open)
-          kind: (regex_group_specifier
-            enable: (regex_flags))
-          body: (regex_pattern
-            body: (regex_sequence
-              (regex_character_class
-                (regex_class_set
-                  (regex_whitespace)
-                  (regex_character)
-                  (regex_whitespace)
-                  (regex_character)
-                  (regex_whitespace)))))
-          closing: (regex_group_close))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_scoped_flags_group
+            enable: (regex_flag_set)
+            body: (regex_alternation
+              (regex_concatenation
+                (regex_character_class
+                  (regex_verbose_whitespace)
+                  body: (regex_class_union
+                    (regex_class_character)
+                    (regex_verbose_whitespace)
+                    (regex_class_character))
+                  (regex_verbose_whitespace))))))))
     (regex_close))
   (constant_declaration
     (pattern_binding
@@ -277,11 +287,12 @@ let r = #/[:x]/#
       value: (regex_literal
         (regex_open)
         pattern: (regex_pattern
-          body: (regex_sequence
-            (regex_character_class
-              (regex_class_set
-                (regex_character)
-                (regex_character)))))
+          body: (regex_alternation
+            (regex_concatenation
+              (regex_character_class
+                body: (regex_class_union
+                  (regex_class_character)
+                  (regex_class_character))))))
         (regex_close)))))
 
 ==================
@@ -294,25 +305,32 @@ Unicode scalar lists and octal scalar escapes remain single escapes
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_escape
-          digits: (regex_hex_digits)
-          (regex_whitespace)
-          digits: (regex_hex_digits))
-        (regex_character_class
-          (regex_class_set
-            (regex_escape
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_unicode_escape
+            digits: (regex_hexadecimal_digits)
+            (regex_verbose_whitespace)
+            digits: (regex_hexadecimal_digits))
+          (regex_character_class
+            body: (regex_octal_escape
               digits: (regex_octal_digits))))))
     (regex_close)))
 
 ==================
-A surrogate code point cannot be a Unicode scalar escape
-:error
+A Unicode escape preserves the digits of a surrogate for value validation
 ==================
 #/\u{d800}/#
 ---
 
-
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_unicode_escape
+            digits: (regex_hexadecimal_digits)))))
+    (regex_close)))
 
 ==================
 A named capture ends immediately after the reference name
@@ -352,27 +370,21 @@ Scoped extended options use Swift matching flags and retain the group body
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_group
-          opening: (regex_group_open)
-          kind: (regex_group_specifier
-            enable: (regex_flags))
-          body: (regex_pattern
-            body: (regex_sequence
-              (regex_character)))
-          closing: (regex_group_close))
-        (regex_group
-          opening: (regex_group_open)
-          kind: (regex_group_specifier
-            enable: (regex_flags))
-          body: (regex_pattern
-            body: (regex_sequence
-              (regex_character_class
-                (regex_class_set
-                  (regex_whitespace)
-                  (regex_character)
-                  (regex_whitespace)))))
-          closing: (regex_group_close))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_scoped_flags_group
+            enable: (regex_flag_set)
+            body: (regex_alternation
+              (regex_concatenation
+                (regex_literal_character))))
+          (regex_scoped_flags_group
+            enable: (regex_flag_set)
+            body: (regex_alternation
+              (regex_concatenation
+                (regex_character_class
+                  (regex_verbose_whitespace)
+                  body: (regex_class_character)
+                  (regex_verbose_whitespace))))))))
     (regex_close)))
 
 ==================
@@ -385,27 +397,30 @@ Quoted and class literal angles survive the reserved interpolation spelling
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_character_class
-          (regex_class_set
-            (regex_character)
-            (regex_character)
-            (regex_character)
-            (regex_character)))
-        (regex_quote
-          (regex_character)
-          (regex_character)
-          (regex_character)
-          (regex_character)
-          (regex_character)
-          (regex_character)
-          (regex_character)
-          (regex_character)
-          (regex_character)
-          (regex_character))
-        (regex_character)
-        (regex_character)
-        (regex_character)))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_character_class
+            body: (regex_class_union
+              (regex_class_character)
+              (regex_class_character)
+              (regex_class_character)
+              (regex_class_character)))
+          (regex_quoted_sequence
+            (regex_quote_start)
+            (regex_literal_character)
+            (regex_literal_character)
+            (regex_literal_character)
+            (regex_literal_character)
+            (regex_literal_character)
+            (regex_literal_character)
+            (regex_literal_character)
+            (regex_literal_character)
+            (regex_literal_character)
+            (regex_literal_character)
+            (regex_quote_end))
+          (regex_literal_character)
+          (regex_literal_character)
+          (regex_literal_character))))
     (regex_close)))
 
 ==================
@@ -428,11 +443,12 @@ a\
 (source_file
   (regex_literal
     (regex_open)
-    (regex_whitespace)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_character)
-        (regex_escape)))
+      (regex_multiline_start)
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_literal_character)
+          (regex_literal_escape))))
     (regex_close)))
 
 ==================
@@ -445,15 +461,18 @@ Braced quantifiers keep whitespace around their bounds in ordinary mode
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_quantification
-          operand: (regex_character)
-          quantifier: (regex_quantifier
-            (regex_whitespace)
-            minimum: (regex_count)
-            (regex_whitespace)
-            maximum: (regex_count)
-            (regex_whitespace)))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_repetition
+            operand: (regex_literal_character)
+            quantifier: (regex_quantifier
+              amount: (regex_quant_amount
+                (regex_quant_range
+                  (regex_verbose_whitespace)
+                  minimum: (regex_decimal_digits)
+                  (regex_verbose_whitespace)
+                  maximum: (regex_decimal_digits)
+                  (regex_verbose_whitespace))))))))
     (regex_close)))
 
 ==================
@@ -466,16 +485,18 @@ An extended quantifier allows whitespace before its reluctant suffix
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_option_setting
-          enable: (regex_flags))
-        (regex_quantification
-          operand: (regex_character)
-          (regex_whitespace)
-          quantifier: (regex_quantifier
-            (regex_whitespace)))
-        (regex_whitespace)
-        (regex_character)))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_flag_setting
+            enable: (regex_flag_set))
+          (regex_repetition
+            operand: (regex_literal_character)
+            (regex_verbose_whitespace)
+            quantifier: (regex_quantifier
+              amount: (regex_quant_amount)
+              (regex_verbose_whitespace)))
+          (regex_verbose_whitespace)
+          (regex_literal_character))))
     (regex_close)))
 
 ==================
@@ -542,15 +563,16 @@ Literal hyphens can precede and follow a completed range
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_character_class
-          (regex_class_set
-            (regex_character)
-            (regex_class_range
-              start: (regex_character)
-              end: (regex_character))
-            (regex_character)
-            (regex_character)))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_character_class
+            body: (regex_class_union
+              (regex_class_character)
+              (regex_class_range
+                start: (regex_class_character)
+                end: (regex_class_character))
+              (regex_class_character)
+              (regex_class_character))))))
     (regex_close)))
 
 ==================
@@ -563,17 +585,16 @@ Class escapes accept a trailing hyphen before intersection and set subtraction
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_character_class
-          left: (regex_class_set
-            (regex_escape)
-            (regex_character))
-          operator: (regex_set_operator)
-          right: (regex_class_set
-            (regex_escape))
-          operator: (regex_set_operator)
-          right: (regex_class_set
-            (regex_escape)))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_character_class
+            body: (regex_class_subtraction
+              left: (regex_class_intersection
+                left: (regex_class_union
+                  (regex_character_class_escape)
+                  (regex_class_character))
+                right: (regex_character_class_escape))
+              right: (regex_character_class_escape))))))
     (regex_close)))
 
 ==================
@@ -586,19 +607,20 @@ Single character and numeric scalar escapes retain their range fields
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_character_class
-          (regex_class_set
-            (regex_class_range
-              start: (regex_escape)
-              end: (regex_escape
-                (regex_whitespace)
-                digits: (regex_hex_digits)
-                (regex_whitespace)))
-            (regex_class_range
-              start: (regex_escape
-                digits: (regex_hex_digits))
-              end: (regex_character))))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_character_class
+            body: (regex_class_union
+              (regex_class_range
+                start: (regex_control_escape)
+                end: (regex_unicode_escape
+                  (regex_verbose_whitespace)
+                  digits: (regex_hexadecimal_digits)
+                  (regex_verbose_whitespace)))
+              (regex_class_range
+                start: (regex_named_unicode_escape
+                  digits: (regex_hexadecimal_digits))
+                end: (regex_class_character)))))))
     (regex_close)))
 
 ==================
@@ -611,21 +633,25 @@ Descending bounds and large counts retain their source structure
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_character_class
-          (regex_class_set
-            (regex_class_range
-              start: (regex_character)
-              end: (regex_character))))
-        (regex_quantification
-          operand: (regex_character)
-          quantifier: (regex_quantifier
-            minimum: (regex_count)
-            maximum: (regex_count)))
-        (regex_quantification
-          operand: (regex_character)
-          quantifier: (regex_quantifier
-            count: (regex_count)))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_character_class
+            body: (regex_class_range
+              start: (regex_class_character)
+              end: (regex_class_character)))
+          (regex_repetition
+            operand: (regex_literal_character)
+            quantifier: (regex_quantifier
+              amount: (regex_quant_amount
+                (regex_quant_range
+                  minimum: (regex_decimal_digits)
+                  maximum: (regex_decimal_digits)))))
+          (regex_repetition
+            operand: (regex_literal_character)
+            quantifier: (regex_quantifier
+              amount: (regex_quant_amount
+                (regex_quant_range
+                  count: (regex_decimal_digits))))))))
     (regex_close)))
 
 ==================
@@ -701,13 +727,23 @@ A single hyphen after a range cannot subtract a nested class
 
 
 ==================
-A named character cannot replace a numeric scalar at a range endpoint
-:error
+A named character escape can end a range
 ==================
 #/[a-\N{SPACE}]/#
 ---
 
-
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_character_class
+            body: (regex_class_range
+              start: (regex_class_character)
+              end: (regex_named_unicode_escape
+                name: (regex_unicode_character_name)))))))
+    (regex_close)))
 
 ==================
 A bare non-newline escape is unavailable at the end of a class range
@@ -719,13 +755,23 @@ A bare non-newline escape is unavailable at the end of a class range
 
 
 ==================
-A Unicode scalar list is forbidden in a character class
-:error
+A Unicode scalar list is one class element
 ==================
 #/[\u{41 42}]/#
 ---
 
-
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_character_class
+            body: (regex_unicode_escape
+              digits: (regex_hexadecimal_digits)
+              (regex_verbose_whitespace)
+              digits: (regex_hexadecimal_digits))))))
+    (regex_close)))
 
 ==================
 Conditions are references, recursion checks or groups
@@ -738,51 +784,64 @@ Conditions are references, recursion checks or groups
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_conditional
-          opening: (regex_group_open)
-          (regex_group_open)
-          group: (regex_reference_number)
-          (regex_group_close)
-          consequence: (regex_sequence
-            (regex_character))
-          alternative: (regex_sequence
-            (regex_character))
-          closing: (regex_group_close))
-        (regex_conditional
-          opening: (regex_group_open)
-          (regex_group_open)
-          group: (regex_reference_number)
-          (regex_group_close)
-          consequence: (regex_sequence
-            (regex_character))
-          closing: (regex_group_close))
-        (regex_conditional
-          opening: (regex_group_open)
-          condition: (regex_group
-            opening: (regex_group_open)
-            body: (regex_pattern
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_conditional_group
+            condition: (regex_reference_condition
+              group: (regex_decimal_digits))
+            yes_pattern: (regex_concatenation
+              (regex_literal_character))
+            no_pattern: (regex_concatenation
+              (regex_literal_character)))
+          (regex_conditional_group
+            condition: (regex_recursion_condition
+              group: (regex_decimal_digits))
+            yes_pattern: (regex_concatenation
+              (regex_literal_character)))
+          (regex_conditional_group
+            condition: (regex_capturing_group
               body: (regex_alternation
-                (regex_sequence
-                  (regex_character))
-                (regex_sequence
-                  (regex_character))))
-            closing: (regex_group_close))
-          consequence: (regex_sequence
-            (regex_character))
-          closing: (regex_group_close))
-        (regex_conditional
-          opening: (regex_group_open)
-          condition: (regex_group
-            opening: (regex_group_open)
-            kind: (regex_group_specifier)
-            body: (regex_pattern
-              body: (regex_sequence
-                (regex_character)))
-            closing: (regex_group_close))
-          consequence: (regex_sequence
-            (regex_character))
-          closing: (regex_group_close))))
+                (regex_concatenation
+                  (regex_literal_character))
+                (regex_concatenation
+                  (regex_literal_character))))
+            yes_pattern: (regex_concatenation
+              (regex_literal_character)))
+          (regex_conditional_group
+            condition: (regex_positive_lookahead_assertion
+              body: (regex_alternation
+                (regex_concatenation
+                  (regex_literal_character))))
+            yes_pattern: (regex_concatenation
+              (regex_literal_character))))))
+    (regex_close)))
+
+==================
+An enclosing capture names a condition with a relative recursion level
+==================
+#/(?<x>(?(x+1)b|c))/#
+
+---
+
+(source_file
+  (regex_literal
+    (regex_open)
+    pattern: (regex_pattern
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_named_capturing_group
+            name: (regex_group_name)
+            body: (regex_alternation
+              (regex_concatenation
+                (regex_conditional_group
+                  condition: (regex_reference_condition
+                    name: (regex_group_name)
+                    level: (regex_recursion_level
+                      (regex_decimal_digits)))
+                  yes_pattern: (regex_concatenation
+                    (regex_literal_character))
+                  no_pattern: (regex_concatenation
+                    (regex_literal_character)))))))))
     (regex_close)))
 
 ==================
@@ -796,31 +855,23 @@ Absent functions separate the absent pattern from the expression
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_absent_function
-          opening: (regex_group_open)
-          body: (regex_pattern
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_absent_function
             body: (regex_alternation
-              (regex_sequence
-                (regex_character))
-              (regex_sequence
-                (regex_character))))
-          closing: (regex_group_close))
-        (regex_absent_function
-          opening: (regex_group_open)
-          absent: (regex_sequence
-            (regex_character))
-          closing: (regex_group_close))
-        (regex_absent_function
-          opening: (regex_group_open)
-          absent: (regex_sequence
-            (regex_character))
-          expression: (regex_sequence
-            (regex_character))
-          closing: (regex_group_close))
-        (regex_absent_function
-          opening: (regex_group_open)
-          closing: (regex_group_close))))
+              (regex_concatenation
+                (regex_literal_character))
+              (regex_concatenation
+                (regex_literal_character))))
+          (regex_absent_function
+            absent: (regex_concatenation
+              (regex_literal_character)))
+          (regex_absent_function
+            absent: (regex_concatenation
+              (regex_literal_character))
+            expression: (regex_concatenation
+              (regex_literal_character)))
+          (regex_absent_function))))
     (regex_close)))
 
 ==================
@@ -844,15 +895,15 @@ A property separates its name from its value
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_property
-          name: (regex_property_name)
-          value: (regex_property_name))
-        (regex_character_class
-          (regex_class_set
-            (regex_property
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_character_property
+            name: (regex_property_name)
+            value: (regex_property_value))
+          (regex_character_class
+            body: (regex_posix_character_property
               name: (regex_property_name)
-              value: (regex_property_name))))))
+              value: (regex_property_value))))))
     (regex_close)))
 
 ==================
@@ -866,23 +917,23 @@ A bracket and colon without a property end start a class
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_character_class
-          (regex_class_set
-            (regex_character_class
-              (regex_class_set
-                (regex_character)
-                (regex_character)
-                (regex_escape)))))
-        (regex_character_class
-          (regex_class_set
-            (regex_character)
-            (regex_character)
-            (regex_character)
-            (regex_character)
-            (regex_character)
-            (regex_character)
-            (regex_character)))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_character_class
+            body: (regex_character_class
+              body: (regex_class_union
+                (regex_class_character)
+                (regex_class_character)
+                (regex_literal_escape))))
+          (regex_character_class
+            body: (regex_class_union
+              (regex_class_character)
+              (regex_class_character)
+              (regex_class_character)
+              (regex_class_character)
+              (regex_class_character)
+              (regex_class_character)
+              (regex_class_character))))))
     (regex_close)))
 
 ==================
@@ -896,13 +947,14 @@ A literal character includes its combining marks
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_quantification
-          operand: (regex_character)
-          quantifier: (regex_quantifier))
-        (regex_character_class
-          (regex_class_set
-            (regex_character)))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_repetition
+            operand: (regex_literal_character)
+            quantifier: (regex_quantifier
+              amount: (regex_quant_amount)))
+          (regex_character_class
+            body: (regex_class_character)))))
     (regex_close)))
 
 ==================
@@ -916,10 +968,11 @@ Empty options, empty character names and code units are single elements
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_option_setting)
-        (regex_escape)
-        (regex_escape)))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_flag_setting)
+          (regex_named_unicode_escape)
+          (regex_character_class_escape))))
     (regex_close)))
 
 ==================
@@ -943,38 +996,39 @@ Callout directions have their own ranges after the contents or tag
 0:0  - 0:28     regex_literal
 0:0  - 0:2        regex_open `#/`
 0:2  - 0:26       pattern: regex_pattern
-0:2  - 0:26         body: regex_sequence
-0:2  - 0:9            regex_callout
-0:2  - 0:3              opening: regex_group_open `(`
-0:3  - 0:4              "?"
-0:4  - 0:7              regex_callout_contents
-0:4  - 0:5                "{"
-0:5  - 0:6                regex_callout_text `a`
-0:6  - 0:7                "}"
-0:7  - 0:8              "X"
-0:8  - 0:9              closing: regex_group_close `)`
-0:9  - 0:19           regex_callout
-0:9  - 0:10             opening: regex_group_open `(`
-0:10 - 0:11             "?"
-0:11 - 0:14             regex_callout_contents
-0:11 - 0:12               "{"
-0:12 - 0:13               regex_callout_text `b`
-0:13 - 0:14               "}"
-0:14 - 0:17             regex_callout_tag
-0:14 - 0:15               "["
-0:15 - 0:16               name: regex_reference_name `t`
-0:16 - 0:17               "]"
-0:17 - 0:18             "<"
-0:18 - 0:19             closing: regex_group_close `)`
-0:19 - 0:26           regex_callout
-0:19 - 0:20             opening: regex_group_open `(`
-0:20 - 0:21             "?"
-0:21 - 0:24             regex_callout_contents
-0:21 - 0:22               "{"
-0:22 - 0:23               regex_callout_text `c`
-0:23 - 0:24               "}"
-0:24 - 0:25             ">"
-0:25 - 0:26             closing: regex_group_close `)`
+0:2  - 0:26         body: regex_alternation
+0:2  - 0:26           regex_concatenation
+0:2  - 0:9              regex_callout
+0:2  - 0:3                "("
+0:3  - 0:4                "?"
+0:4  - 0:7                regex_callout_block
+0:4  - 0:5                  "{"
+0:5  - 0:6                  regex_callout_text `a`
+0:6  - 0:7                  "}"
+0:7  - 0:8                "X"
+0:8  - 0:9                ")"
+0:9  - 0:19             regex_callout
+0:9  - 0:10               "("
+0:10 - 0:11               "?"
+0:11 - 0:14               regex_callout_block
+0:11 - 0:12                 "{"
+0:12 - 0:13                 regex_callout_text `b`
+0:13 - 0:14                 "}"
+0:14 - 0:17               regex_callout_tag
+0:14 - 0:15                 "["
+0:15 - 0:16                 name: regex_callout_tag_name `t`
+0:16 - 0:17                 "]"
+0:17 - 0:18               "<"
+0:18 - 0:19               ")"
+0:19 - 0:26             regex_callout
+0:19 - 0:20               "("
+0:20 - 0:21               "?"
+0:21 - 0:24               regex_callout_block
+0:21 - 0:22                 "{"
+0:22 - 0:23                 regex_callout_text `c`
+0:23 - 0:24                 "}"
+0:24 - 0:25               ">"
+0:25 - 0:26               ")"
 0:26 - 0:28       regex_close `/#`
 
 ==================
@@ -997,24 +1051,21 @@ Names and arguments can contain a slash that does not end the literal
   (regex_literal
     (regex_open)
     pattern: (regex_pattern
-      body: (regex_sequence
-        (regex_quantification
-          operand: (regex_directive
-            opening: (regex_group_open)
-            (regex_directive_name)
-            closing: (regex_group_close))
-          quantifier: (regex_quantifier))
-        (regex_callout
-          opening: (regex_group_open)
-          (regex_callout_string
-            (regex_callout_text))
-          closing: (regex_group_close))
-        (regex_callout
-          opening: (regex_group_open)
-          name: (regex_reference_name)
-          (regex_callout_arguments
-            (regex_callout_argument))
-          closing: (regex_group_close))))
+      body: (regex_alternation
+        (regex_concatenation
+          (regex_repetition
+            operand: (regex_backtracking_directive
+              name: (regex_directive_name)
+              argument: (regex_directive_argument))
+            quantifier: (regex_quantifier
+              amount: (regex_quant_amount)))
+          (regex_callout
+            (regex_callout_string
+              (regex_callout_text)))
+          (regex_callout
+            name: (regex_callout_name)
+            (regex_callout_arguments
+              (regex_callout_argument))))))
     (regex_close)))
 
 ==================

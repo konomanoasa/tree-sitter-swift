@@ -19,6 +19,25 @@ else { stop() }
         arguments: (argument_clause)))))
 
 ==================
+Availability arguments retain a platform name with or without a version
+==================
+if #available(Foo, iOS 17.3, *) {}
+---
+
+(source_file
+  (if_statement
+    conditions: (condition_list
+      (availability_condition
+        (availability_argument
+          (identifier))
+        (availability_argument
+          (identifier)
+          (version
+            (decimal_digits)
+            (decimal_digits)))))
+    consequence: (code_block)))
+
+==================
 Compilation branches retain declarations independently of the build environment
 ==================
 #if DEBUG
@@ -85,6 +104,102 @@ let older = 1
           value: (boolean_literal))))
     (else_directive
       (inactive_code))))
+
+==================
+Version guards keep the names and arguments of unevaluated calls
+==================
+#if _compiler_version(>=5.9) || future($A, minimum: 1.2.3)
+#endif
+---
+
+(source_file
+  (conditional_compilation_block
+    (if_directive
+      condition: (infix_expression
+        operand: (call_expression
+          function: (identifier)
+          arguments: (argument_clause
+            (argument
+              value: (prefix_expression
+                operator: (prefix_operator)
+                operand: (version
+                  (decimal_digits)
+                  (decimal_digits))))))
+        operator: (infix_operator)
+        operand: (call_expression
+          function: (identifier)
+          arguments: (argument_clause
+            (argument
+              value: (identifier))
+            (argument
+              label: (identifier)
+              value: (version
+                (decimal_digits)
+                (decimal_digits)
+                (decimal_digits)))))))))
+
+==================
+An argument clause leaves the body of an if statement outside the macro
+==================
+guard #a {} extra: {} else {}
+if #a() {}
+---
+
+(source_file
+  (guard_statement
+    conditions: (condition_list
+      (trailing_closure_call
+        function: (macro_expansion
+          name: (identifier))
+        closure: (closure_expression)
+        (labeled_closure
+          label: (identifier)
+          (closure_expression))))
+    body: (code_block))
+  (if_statement
+    conditions: (condition_list
+      (macro_expansion
+        name: (identifier)
+        (argument_clause)))
+    consequence: (code_block)))
+
+==================
+An empty trailing closure belongs to the switch subject before the case block
+==================
+switch f {} { default: 1 }
+---
+
+(source_file
+  (switch_expression
+    value: (trailing_closure_call
+      function: (identifier)
+      closure: (closure_expression))
+    (switch_case
+      (integer_literal
+        (decimal_digits)))))
+
+==================
+A switch subject can call a key path with a trailing closure
+==================
+switch \S.a { v in v } { case _: break }
+---
+
+(source_file
+  (switch_expression
+    value: (trailing_closure_call
+      function: (key_path_expression
+        (type_identifier
+          name: (identifier))
+        (key_path_component
+          (identifier)))
+      closure: (closure_expression
+        (closure_signature
+          (identifier))
+        (identifier)))
+    (switch_case
+      (case_item
+        pattern: (wildcard_pattern))
+      (break_statement))))
 
 ==================
 A switch case owns its associated pattern and guard

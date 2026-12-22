@@ -147,6 +147,47 @@ let f: @Sendable (Int) async throws -> String = g
       value: (identifier))))
 
 ==================
+Parentheses touching @concurrent belong to the function type and closure parameters
+==================
+let f: @concurrent(Int)async->Int = { @concurrent(x: Int) async -> Int in x }
+
+---
+
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (attributed_type
+          (attribute
+            name: (type_identifier
+              name: (identifier)))
+          (function_type
+            parameters: (tuple_type
+              (tuple_type_element
+                type: (type_identifier
+                  name: (identifier))))
+            (function_effects)
+            result: (type_identifier
+              name: (identifier)))))
+      value: (closure_expression
+        (closure_signature
+          (attribute
+            name: (type_identifier
+              name: (identifier)))
+          (closure_parameter_clause
+            (closure_parameter
+              name: (identifier)
+              (type_annotation
+                type: (type_identifier
+                  name: (identifier)))))
+          (function_effects)
+          (return_clause
+            type: (type_identifier
+              name: (identifier))))
+        (identifier)))))
+
+==================
 A dictionary key path owns its optional subscript
 ==================
 let k = \[String: [Int]].values.first?[0]
@@ -172,6 +213,36 @@ let k = \[String: [Int]].values.first?[0]
             (argument
               value: (integer_literal
                 (decimal_digits)))))))))
+
+==================
+A double dot separates a qualified root from the first key path component
+==================
+let k = \Outer.S..a?.b
+let p = \..0
+
+---
+
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (key_path_expression
+        (qualified_type
+          base: (type_identifier
+            name: (identifier))
+          member: (type_identifier
+            name: (identifier)))
+        (key_path_component
+          (identifier))
+        (key_path_component
+          (identifier)))))
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (key_path_expression
+        (key_path_component
+          (integer_literal
+            (decimal_digits)))))))
 
 ==================
 A closure signature owns typed parameters, effects and result
@@ -253,6 +324,27 @@ let sum = 1/*left*/+/*right*/2
           (comment_text))
         operand: (integer_literal
           (decimal_digits))))))
+
+==================
+A trailing star in a bare regex separates the adjacent infix operator
+==================
+/a*/+ b
+---
+
+(source_file
+  (infix_expression
+    operand: (regex_literal
+      (regex_open)
+      pattern: (regex_pattern
+        body: (regex_alternation
+          (regex_concatenation
+            (regex_repetition
+              operand: (regex_literal_character)
+              quantifier: (regex_quantifier
+                amount: (regex_quant_amount))))))
+      (regex_close))
+    operator: (infix_operator)
+    operand: (identifier)))
 
 ==================
 Inline arrays retain the count and element in type and value position
@@ -352,9 +444,10 @@ let r = /!=/
       value: (regex_literal
         (regex_open)
         pattern: (regex_pattern
-          body: (regex_sequence
-            (regex_character)
-            (regex_character)))
+          body: (regex_alternation
+            (regex_concatenation
+              (regex_literal_character)
+              (regex_literal_character))))
         (regex_close)))))
 
 ==================
@@ -880,10 +973,11 @@ let j = ..</k/
         operand: (regex_literal
           (regex_open)
           pattern: (regex_pattern
-            body: (regex_sequence
-              (regex_character)
-              (regex_character)
-              (regex_character)))
+            body: (regex_alternation
+              (regex_concatenation
+                (regex_literal_character)
+                (regex_literal_character)
+                (regex_literal_character))))
           (regex_close)))))
   (constant_declaration
     (pattern_binding
@@ -894,8 +988,9 @@ let j = ..</k/
           base: (regex_literal
             (regex_open)
             pattern: (regex_pattern
-              body: (regex_sequence
-                (regex_character)))
+              body: (regex_alternation
+                (regex_concatenation
+                  (regex_literal_character))))
             (regex_close))
           member: (identifier)))))
   (constant_declaration
@@ -917,8 +1012,9 @@ let j = ..</k/
         operand: (regex_literal
           (regex_open)
           pattern: (regex_pattern
-            body: (regex_sequence
-              (regex_character)))
+            body: (regex_alternation
+              (regex_concatenation
+                (regex_literal_character))))
           (regex_close))))))
 
 ==================

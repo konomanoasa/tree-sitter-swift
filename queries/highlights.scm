@@ -258,103 +258,6 @@
   (regex_comment_content)
 ] @comment
 
-(regex_count) @number
-
-(regex_version
-  "." @punctuation.delimiter)
-
-(regex_subpattern
-  (regex_reference_number
-    !sign) @number)
-
-(regex_backreference
-  [
-    "\\"
-    (regex_reference_number
-      !sign)
-  ] @string.special.symbol)
-
-(regex_conditional
-  (regex_reference_number
-    !sign) @string.special.symbol)
-
-(regex_reference_number
-  [
-    "+"
-    "-"
-  ] @operator)
-
-(regex_recursion_level
-  [
-    "+"
-    "-"
-  ] @operator)
-
-(regex_backreference
-  [
-    "\\g"
-    "\\k"
-    "?P"
-  ] @punctuation.special)
-
-(regex_backreference
-  "=" @operator)
-
-(regex_subpattern
-  [
-    "\\g"
-    "?"
-    "?P"
-    "R"
-    "&"
-  ] @punctuation.special)
-
-(regex_backreference
-  [
-    "<"
-    ">"
-    "'"
-  ] @punctuation.bracket)
-
-(regex_subpattern
-  [
-    "<"
-    ">"
-    "'"
-  ] @punctuation.bracket)
-
-(regex_callout
-  [
-    "?C"
-    "?"
-    "*"
-  ] @punctuation.special)
-
-(regex_directive
-  [
-    "*"
-    "MARK"
-    "ACCEPT"
-    "FAIL"
-    "F"
-    "COMMIT"
-    "PRUNE"
-    "SKIP"
-    "THEN"
-  ] @punctuation.special)
-
-(regex_global_option
-  "*" @punctuation.special)
-
-(regex_absent_function
-  [
-    "?"
-    "~"
-  ] @punctuation.special)
-
-(regex_absent_function
-  "|" @punctuation.delimiter)
-
 (boolean_literal
   [
     "true"
@@ -374,7 +277,12 @@
   (super_expression) @variable.builtin
 ]
 
-(string_content) @string
+[
+  (string_content)
+  (regex_callout_text)
+  (regex_callout_argument)
+  (regex_directive_argument)
+] @string
 
 [
   (string_open)
@@ -390,158 +298,12 @@
   (string_unicode_start)
 ] @string.escape
 
-((regex_escape
-  !digits
-  !opening
-  !value) @character.special
-  (#any-of? @character.special
-    "\\d" "\\D" "\\h" "\\H" "\\s" "\\S" "\\v" "\\V" "\\w" "\\W" "\\C" "\\N" "\\O" "\\R" "\\X"))
-
-((regex_escape
-  !digits
-  !opening
-  !value) @string.escape
-  (#not-any-of? @string.escape
-    "\\d" "\\D" "\\h" "\\H" "\\s" "\\S" "\\v" "\\V" "\\w" "\\W" "\\C" "\\N" "\\O" "\\R" "\\X"))
-
-(regex_escape
-  [
-    "\\0"
-    "\\x"
-    "\\u"
-    "\\U"
-    "\\o"
-    "\\N"
-    "\\c"
-    "\\C-"
-    "\\M-"
-    "U+"
-    (regex_character_name)
-    (regex_octal_digits)
-    (regex_hex_digits)
-    (regex_control_character)
-  ] @string.escape)
-
-(regex_quote
-  [
-    "\\Q"
-    "\\E"
-  ] @punctuation.special)
-
-(regex_character) @string.regexp
-
-(regex_comment
-  "#" @comment)
-
-(regex_comment
-  "?" @punctuation.special)
-
-(regex_reference_name) @label
-
-(regex_property_name) @character.special
-
 [
   (prefix_operator)
   (infix_operator)
   (postfix_operator)
   (operator_reference)
-  (regex_anchor)
-  (regex_set_operator)
 ] @operator
-
-(regex_class_range
-  "-" @operator)
-
-(regex_character_class
-  "^" @operator)
-
-(regex_quantifier
-  [
-    "+"
-    "*"
-    "?"
-  ] @operator)
-
-(regex_alternation
-  "|" @operator)
-
-(regex_group_specifier
-  [
-    "?"
-    "?P"
-  ] @punctuation.special)
-
-(regex_group_specifier
-  [
-    "<"
-    "'"
-  ] @punctuation.bracket)
-
-(regex_group_specifier
-  name: (regex_reference_name)
-  ">" @punctuation.bracket)
-
-(regex_group_specifier
-  subtract: (regex_reference_name)
-  ">" @punctuation.bracket)
-
-(regex_group_specifier
-  [
-    "-"
-    "^"
-    "="
-    "!"
-    "<="
-    "<!"
-    "<*"
-    "|"
-  ] @operator)
-
-(regex_group_specifier
-  !name
-  !subtract
-  ">" @operator)
-
-(regex_group_specifier
-  "*" @operator)
-
-(regex_group_specifier
-  "*" @punctuation.special
-  (regex_group_kind))
-
-(regex_group_kind) @keyword
-
-(regex_option_setting
-  "?" @punctuation.special)
-
-(regex_option_setting
-  [
-    "-"
-    "^"
-  ] @operator)
-
-(regex_flags) @keyword.modifier
-
-"y" @keyword.modifier
-
-(regex_conditional
-  [
-    "?"
-    "&"
-  ] @punctuation.special)
-
-(regex_conditional
-  [
-    "<"
-    ">"
-    "'"
-  ] @punctuation.bracket)
-
-(regex_conditional
-  [
-    "|"
-    ">="
-  ] @operator)
 
 [
   "("
@@ -550,8 +312,6 @@
   "]"
   "{"
   "}"
-  (regex_group_open)
-  (regex_group_close)
 ] @punctuation.bracket
 
 [
@@ -561,6 +321,29 @@
   "::"
   ";"
 ] @punctuation.delimiter
+
+[
+  "@"
+  "..."
+] @punctuation.special
+
+(macro_expansion
+  "#" @punctuation.special)
+
+(key_path_expression
+  "\\" @punctuation.special)
+
+(attribute_arguments
+  [
+    "#"
+    "\\"
+  ] @punctuation.special)
+
+(attribute_group
+  [
+    "#"
+    "\\"
+  ] @punctuation.special)
 
 (integer_literal
   [
@@ -605,6 +388,45 @@
   "="
   "->"
 ] @operator
+
+(availability_condition
+  "*" @operator)
+
+(composition_type
+  "&" @operator)
+
+(suppressed_type
+  "~" @operator)
+
+(optional_type
+  "?" @operator)
+
+(implicitly_unwrapped_type
+  "!" @operator)
+
+(optional_pattern
+  "?" @operator)
+
+(initializer_declaration
+  [
+    "?"
+    "!"
+  ] @operator)
+
+(generic_requirement
+  [
+    "=="
+    "-"
+  ] @operator)
+
+(generic_argument_clause
+  "-" @operator)
+
+(inline_array_type
+  "-" @operator)
+
+(inline_array_expression
+  "-" @operator)
 
 (conditional_expression
   "?" @operator)
@@ -689,8 +511,10 @@
 [
   "for"
   "while"
-  "repeat"
 ] @keyword.repeat
+
+(repeat_while_statement
+  "repeat" @keyword.repeat)
 
 (for_statement
   "in" @keyword.repeat)
@@ -726,6 +550,27 @@
   "precedencegroup"
 ] @keyword.operator
 
+(ownership_expression
+  [
+    "consume"
+    "copy"
+  ] @keyword.operator)
+
+(precedencegroup_attribute
+  [
+    "assignment"
+    "associativity"
+    "higherThan"
+    "lowerThan"
+  ] @keyword)
+
+(precedencegroup_attribute
+  [
+    "left"
+    "right"
+    "none"
+  ] @constant.builtin)
+
 [
   "#if"
   "#elseif"
@@ -735,6 +580,12 @@
   "#unavailable"
   "#sourceLocation"
 ] @keyword.directive
+
+(source_location_directive
+  [
+    "file"
+    "line"
+  ] @label)
 
 "import" @keyword.import
 
@@ -763,7 +614,16 @@
   "each" @keyword.modifier)
 
 (pack_type
-  "each" @keyword.modifier)
+  [
+    "each"
+    "repeat"
+  ] @keyword.modifier)
+
+(ownership_expression
+  [
+    "each"
+    "repeat"
+  ] @keyword.modifier)
 
 (opaque_type
   "some" @keyword.modifier)
@@ -823,26 +683,17 @@
     "__consuming"
   ] @keyword.modifier)
 
-(regex_wildcard
-  "." @character.special)
-
 (type_identifier
   name: [
     "Any"
     "Self"
   ] @type.builtin)
 
-(regex_property
+(metatype_type
   [
-    "\\p"
-    "\\P"
-  ] @character.special)
-
-(regex_property
-  "=" @punctuation.delimiter)
-
-(regex_property
-  "^" @operator)
+    "Type"
+    "Protocol"
+  ] @type.builtin)
 
 (generic_parameter_clause
   [
@@ -949,3 +800,353 @@
   ] @punctuation.special)
 
 (interpolation_close) @punctuation.special
+
+[
+  (regex_literal_character)
+  (regex_class_character)
+] @string.regexp
+
+[
+  (regex_wildcard)
+  (regex_character_class_escape)
+  (regex_property_name)
+  (regex_property_value)
+  "\\p"
+  "\\P"
+] @character.special
+
+[
+  (regex_literal_escape)
+  (regex_control_escape)
+  (regex_backspace_escape)
+  (regex_control_character)
+  (regex_unicode_character_name)
+  (regex_octal_digits)
+  (regex_hexadecimal_digits)
+  "\\c"
+  "\\C-"
+  "\\M-"
+  "\\0"
+  "\\o"
+  "\\x"
+  "\\u"
+  "\\U"
+  "\\N"
+  "U+"
+] @string.escape
+
+[
+  (regex_group_name)
+  (regex_callout_name)
+  (regex_callout_tag_name)
+] @label
+
+[
+  (regex_option_name)
+  (regex_flag_set)
+] @keyword.modifier
+
+(regex_text_segment_option
+  [
+    "y"
+    "g"
+    "w"
+  ] @keyword.modifier)
+
+[
+  (regex_directive_name)
+  "R"
+  "DEFINE"
+  "VERSION"
+  "atomic"
+  "pla"
+  "positive_lookahead"
+  "nla"
+  "negative_lookahead"
+  "plb"
+  "positive_lookbehind"
+  "nlb"
+  "negative_lookbehind"
+  "napla"
+  "non_atomic_positive_lookahead"
+  "naplb"
+  "non_atomic_positive_lookbehind"
+  "sr"
+  "script_run"
+  "asr"
+  "atomic_script_run"
+] @keyword
+
+[
+  (regex_anchor) @operator
+  (regex_match_reset) @operator
+  (regex_alternation
+    "|" @operator)
+  (regex_character_class
+    "^" @operator)
+  (regex_posix_character_property
+    "^" @operator)
+  (regex_class_range
+    operator: "-" @operator)
+  (regex_class_intersection
+    operator: "&&" @operator)
+  (regex_class_subtraction
+    operator: "--" @operator)
+  (regex_class_symmetric_difference
+    operator: "~~" @operator)
+  (regex_quant_amount
+    operator: [
+      "*"
+      "+"
+      "?"
+    ] @operator)
+  (regex_quantifier
+    modifier: [
+      "+"
+      "?"
+    ] @operator)
+  (regex_flag_setting
+    [
+      "^"
+      "-"
+    ] @operator)
+  (regex_scoped_flags_group
+    [
+      "^"
+      "-"
+    ] @operator)
+  (regex_balancing_group
+    "-" @operator)
+  (regex_branch_reset_group
+    "|" @operator)
+  (regex_atomic_group
+    ">" @operator)
+  (regex_negative_lookahead_assertion
+    "!" @operator)
+  (regex_positive_lookbehind_assertion
+    "<=" @operator)
+  (regex_negative_lookbehind_assertion
+    "<!" @operator)
+  (regex_non_atomic_positive_lookahead_assertion
+    "?"
+    "*" @operator)
+  (regex_non_atomic_positive_lookbehind_assertion
+    "<*" @operator)
+  (regex_conditional_group
+    "|" @operator)
+  (regex_version_condition
+    ">=" @operator)
+  (regex_reference_condition
+    [
+      "+"
+      "-"
+    ] @operator)
+  (regex_backreference
+    [
+      "+"
+      "-"
+    ] @operator)
+  (regex_subpattern_call
+    [
+      "+"
+      "-"
+    ] @operator)
+  (regex_recursion_condition
+    "&" @operator)
+  (regex_subpattern_call
+    "&" @operator)
+  (regex_subpattern_call
+    "?P"
+    ">" @operator)
+  (regex_recursion_level
+    [
+      "+"
+      "-"
+    ] @operator)
+  (regex_callout
+    [
+      "X"
+      "<"
+      ">"
+    ] @operator)
+]
+
+[
+  (regex_quant_range
+    (regex_decimal_digits) @number)
+  (regex_global_option
+    (regex_decimal_digits) @number)
+  (regex_callout
+    (regex_decimal_digits) @number)
+  (regex_version_condition
+    (regex_decimal_digits) @number)
+  (regex_recursion_level
+    (regex_decimal_digits) @number)
+]
+
+[
+  (regex_backreference
+    [
+      "\\"
+      (regex_decimal_digits)
+    ] @string.special.symbol)
+  (regex_subpattern_call
+    (regex_decimal_digits) @string.special.symbol)
+  (regex_reference_condition
+    (regex_decimal_digits) @string.special.symbol)
+  (regex_recursion_condition
+    (regex_decimal_digits) @string.special.symbol)
+]
+
+[
+  (regex_named_capturing_group
+    [
+      "<"
+      ">"
+      "'"
+    ] @punctuation.bracket)
+  (regex_balancing_group
+    [
+      "<"
+      ">"
+      "'"
+    ] @punctuation.bracket)
+  (regex_reference_condition
+    [
+      "<"
+      ">"
+      "'"
+    ] @punctuation.bracket)
+  (regex_backreference
+    [
+      "<"
+      ">"
+      "'"
+    ] @punctuation.bracket)
+  (regex_subpattern_call
+    opening: [
+      "<"
+      "'"
+    ] @punctuation.bracket)
+  (regex_subpattern_call
+    closing: [
+      ">"
+      "'"
+    ] @punctuation.bracket)
+  (regex_callout_string
+    [
+      "'"
+      "\""
+      "`"
+      "^"
+      "%"
+      "#"
+      "$"
+    ] @punctuation.bracket)
+]
+
+[
+  (regex_quote_start)
+  (regex_quote_end)
+  "\\g"
+  "\\k"
+  "?P"
+  "?C"
+] @punctuation.special
+
+[
+  (regex_non_capturing_group
+    "?" @punctuation.special)
+  (regex_named_capturing_group
+    "?" @punctuation.special)
+  (regex_balancing_group
+    "?" @punctuation.special)
+  (regex_branch_reset_group
+    "?" @punctuation.special)
+  (regex_atomic_group
+    [
+      "?"
+      "*"
+    ] @punctuation.special)
+  (regex_positive_lookahead_assertion
+    [
+      "?"
+      "*"
+    ] @punctuation.special)
+  (regex_negative_lookahead_assertion
+    [
+      "?"
+      "*"
+    ] @punctuation.special)
+  (regex_positive_lookbehind_assertion
+    [
+      "?"
+      "*"
+    ] @punctuation.special)
+  (regex_negative_lookbehind_assertion
+    [
+      "?"
+      "*"
+    ] @punctuation.special)
+  (regex_non_atomic_positive_lookahead_assertion
+    "?" @punctuation.special)
+  (regex_non_atomic_positive_lookahead_assertion
+    "*" @punctuation.special
+    [
+      "napla"
+      "non_atomic_positive_lookahead"
+    ])
+  (regex_non_atomic_positive_lookbehind_assertion
+    [
+      "?"
+      "*"
+    ] @punctuation.special)
+  (regex_script_run_group
+    "*" @punctuation.special)
+  (regex_atomic_script_run_group
+    "*" @punctuation.special)
+  (regex_scoped_flags_group
+    "?" @punctuation.special)
+  (regex_flag_setting
+    "?" @punctuation.special)
+  (regex_comment_group
+    "?" @punctuation.special)
+  (regex_conditional_group
+    "?" @punctuation.special)
+  (regex_subpattern_call
+    "?" @punctuation.special)
+  (regex_callout
+    [
+      "?"
+      "*"
+    ] @punctuation.special)
+  (regex_global_option
+    "*" @punctuation.special)
+  (regex_backtracking_directive
+    "*" @punctuation.special)
+  (regex_absent_function
+    [
+      "?"
+      "~"
+      "|"
+    ] @punctuation.special)
+]
+
+[
+  (regex_absent_function
+    "|"
+    "|" @punctuation.delimiter)
+  (regex_global_option
+    "=" @punctuation.delimiter)
+  (regex_posix_character_property
+    "=" @punctuation.delimiter)
+  (regex_character_property
+    "=" @punctuation.delimiter)
+]
+
+[
+  (regex_comment_group
+    "#" @comment)
+  (regex_verbose_comment
+    "#" @comment)
+]

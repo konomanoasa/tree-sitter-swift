@@ -1,10 +1,4 @@
-import {
-  identifierExtras,
-  identifierHeads,
-  regexCharacterTail,
-  regexQuotedCharacter,
-  regexReferenceName,
-} from "./unicode/characters.js";
+import { identifierExtras, identifierHeads } from "./unicode/characters.js";
 import { characterRanges } from "./unicode/ranges.js";
 
 function separated(item, separator) {
@@ -13,19 +7,6 @@ function separated(item, separator) {
 
 function commaList(item) {
   return seq(separated(item), optional(","));
-}
-
-function uniqueAttributes(...attributes) {
-  return choice(
-    ...attributes.map((attribute, i) =>
-      attributes.length === 1
-        ? attribute
-        : seq(
-            attribute,
-            optional(uniqueAttributes(...attributes.toSpliced(i, 1))),
-          ),
-    ),
-  );
 }
 
 function rename(rule, node) {
@@ -119,6 +100,21 @@ function typeName($) {
   );
 }
 
+function qualifiedName($, base, dot = $._member_dot) {
+  return seq(
+    field("base", base),
+    alias(dot, "."),
+    field("member", $.type_identifier),
+  );
+}
+
+function keyPathRoot($) {
+  return choice(
+    $._key_path_base,
+    rename($.qualified_key_path_root, $.qualified_type),
+  );
+}
+
 function inlineArray($, count) {
   return seq(
     $._array_type_open,
@@ -133,15 +129,7 @@ function inlineArray($, count) {
 
 function typeSuffixRules(prefix, base) {
   return {
-    [`${prefix}qualified_type`]: ($) =>
-      prec.left(
-        4,
-        seq(
-          field("base", $[base]),
-          alias($._member_dot, "."),
-          field("member", $.type_identifier),
-        ),
-      ),
+    [`${prefix}qualified_type`]: ($) => prec.left(4, qualifiedName($, $[base])),
     [`${prefix}metatype_type`]: ($) =>
       prec.left(
         5,
@@ -170,12 +158,7 @@ function optionalBody($) {
   return optional(seq(optional($._before_body), field("body", $.code_block)));
 }
 
-function subscript(
-  $,
-  prefix,
-  body,
-  parameters = alias($.subscript_parameters, $.parameter_clause),
-) {
+function subscriptHead($, prefix, parameters) {
   return seq(
     optional(prefix),
     "subscript",
@@ -183,6 +166,17 @@ function subscript(
     field("parameters", parameters),
     field("result", $.return_clause),
     optional($.generic_where_clause),
+  );
+}
+
+function subscript(
+  $,
+  prefix,
+  body,
+  parameters = alias($.subscript_parameters, $.parameter_clause),
+) {
+  return seq(
+    subscriptHead($, prefix, parameters),
     field(
       "body",
       body ??
@@ -216,7 +210,7 @@ function accessor($, kind, ...body) {
 
 function namedAccessor($, kind, first = false) {
   return seq(
-    first ? repeat($.attribute) : optional($._accessor_prefix),
+    optional(first ? $._attributes : $._accessor_prefix),
     seq(kind, optional(seq("(", $._identifier, ")"))),
     $.code_block,
   );
@@ -228,6 +222,10 @@ function coroutineAccessor($) {
 
 function nonmemberOpen($) {
   return alias($._nonmember_open, "{");
+}
+
+function initializedOpen($) {
+  return alias($._initialized_open, "{");
 }
 
 function subscriptOpen($) {
@@ -263,31 +261,22 @@ function accessorBlocks() {
     ["read", "set", "modify"],
     ["read", "address"],
   ];
-  const initialized = [...reads, ...borrowing].map(list);
+  const accessors = [...reads, ...borrowing];
+  const initialized = accessors.map((kinds) => [...kinds, "init"]);
   const nonmember = block([["effectful"], ...reads], nonmemberOpen);
   const property = block([
     ["effectful"],
     ...observers,
-    ...[...reads, ...borrowing].flatMap((kinds) => [kinds, [...kinds, "init"]]),
+    ...accessors,
+    ...initialized,
   ]);
-  const subscript = block(
-    [["effectful"], ...reads, ...borrowing],
-    subscriptOpen,
-  );
+  const initializedProperty = block(initialized, initializedOpen);
+  const subscript = block([["effectful"], ...accessors], subscriptOpen);
   return {
     ...rules,
     nonmember_accessors: ($) => prec.dynamic(4, nonmember($)),
     accessor_block: ($) => prec.dynamic(4, property($)),
-    initialized_accessors: ($) =>
-      prec.dynamic(
-        4,
-        seq(
-          "{",
-          alias($.initial_init, $.accessor_declaration),
-          choice(...initialized.map((name) => $[name])),
-          "}",
-        ),
-      ),
+    initialized_accessors: ($) => prec.dynamic(4, initializedProperty($)),
     subscript_block: subscript,
   };
 }
@@ -383,9 +372,9 @@ function switchRules(prefix, items) {
     [`${prefix}switch_expression`]: ($) =>
       seq(
         "switch",
-        $._after_keyword,
+        $._after_switch,
         field("value", $._basic_expression),
-        optional($._before_body),
+        $._before_switch_body,
         "{",
         optional($._switch_diagnostics),
         optional($[cases]),
@@ -476,6 +465,18 @@ function conditionalDirective($, keyword) {
     field("condition", $._directive_condition),
     $._directive_end,
   );
+}
+
+function conditionSequence($, operand, operator) {
+  const term = field("operand", operand);
+  return seq(
+    term,
+    repeat1(seq(field("operator", alias(operator, $.infix_operator)), term)),
+  );
+}
+
+function predicateArguments($, argument, ...before) {
+  return seq("(", ...before, alias(argument, $.argument), optional(","), ")");
 }
 
 function conditionalBlock($, branch) {
@@ -572,7 +573,9 @@ function parameterRules(prefix, defaults, subscript) {
   const labeled = `${prefix}labeled_parameter`;
   function parameter($, label) {
     const annotation = alias(
-      subscript ? $.subscript_annotation : $.parameter_annotation,
+      subscript
+        ? $.signature_subscript_annotation
+        : $.signature_parameter_annotation,
       $.type_annotation,
     );
     const value = defaults
@@ -582,7 +585,7 @@ function parameterRules(prefix, defaults, subscript) {
       parameterHead($, label, subscript),
       subscript
         ? value
-        : choice(value, alias($.inout_annotation, $.type_annotation)),
+        : choice(value, alias($.signature_inout_annotation, $.type_annotation)),
     );
   }
   return {
@@ -648,38 +651,149 @@ function functionType($, parameters, result) {
   );
 }
 
-function functionTypeParameter($, type) {
+function functionParameterLabel($) {
+  return seq("_", optional($._argument_name), ":");
+}
+
+function modifiedParameter($, guard, qualified) {
+  return seq(guard, field("type", rename(qualified, $.attributed_type)));
+}
+
+function parameterAnnotation($, defaults) {
   return seq(
-    optional(seq("_", optional($._argument_name), ":")),
-    field("type", type),
+    ":",
+    choice(
+      field(
+        "type",
+        choice(
+          $._declared_type,
+          $._parameter_attributes_type,
+          defaults ? $._grouped_defaultable_type : $._grouped_parameter_type,
+        ),
+      ),
+      modifiedParameter($, $._parameter_specifiers, $.qualified_parameter),
+      modifiedParameter(
+        $,
+        defaults ? $._defaultable_inout_specifiers : $._inout_specifiers,
+        $.qualified_inout,
+      ),
+    ),
   );
 }
 
-function parameterTypes(prefix, type, plainInout = false) {
-  const result = `_${prefix}result_type`;
-  const sending = `${prefix}sending_type`;
-  const target = `_${prefix}parameter_target`;
-  const ownership = `${prefix}ownership_type`;
-  const inout = `${prefix}inout_type`;
+function groupedType($, name) {
+  return rename($[`grouped_${name}`], $.tuple_type);
+}
+
+function groupedTypes(name, content, attributes) {
+  const element = `${name}_element`;
+  const group = `_grouped_${name}`;
+  const attributed = `attributed_grouped_${name}`;
   return {
-    [result]: ($) => choice($[type], rename($[sending], $.attributed_type)),
-    [sending]: ($) => prec.right(1, seq($._sending_specifier, $[type])),
-    [target]: ($) =>
-      choice(
-        $[result],
-        rename($.parameter_attributes, $.attributed_type),
-        rename($.const_parameter_attributes, $.attributed_type),
-      ),
-    [ownership]: ($) => prec.right(1, seq($._ownership_specifier, $[target])),
-    [inout]: ($) => seq(plainInout ? "inout" : $._inout_specifier, $[target]),
+    [`grouped_${name}`]: ($) =>
+      seq("(", rename($[element], $.tuple_type_element), optional(","), ")"),
+    ...(attributes ? { [attributed]: ($) => prec(1, attributes($)) } : {}),
+    [group]: ($) =>
+      attributes
+        ? choice(groupedType($, name), rename($[attributed], $.attributed_type))
+        : groupedType($, name),
+    // Use a named rule so the tuple does not inherit its element's type field.
+    [element]: ($) =>
+      name === "operand"
+        ? seq(optional(seq("_", ":")), $[`_${element}`])
+        : $[`_${element}`],
+    [`_${element}`]: ($) => choice(field("type", $[group]), content($)),
   };
 }
 
-function trailingClosures($, callee) {
+const functionParameterElements = [
+  "parameter_element",
+  "inout_element",
+  "subscript_element",
+  "result_element",
+];
+
+function qualifiedType($, specifier, type, rest) {
+  return prec.right(
+    1,
+    seq(
+      optional($._const_specifier),
+      specifier,
+      choice(type, rename(rest, $.attributed_type)),
+    ),
+  );
+}
+
+function parameterTypes(prefix, type, defaults = false) {
+  const result = `_${prefix}result_type`;
+  const qualifiedResult = `${prefix}qualified_result`;
+  const subscript = `${prefix}qualified_subscript`;
+  const qualified = `${prefix}qualified_parameter`;
+  const inout = `${prefix}qualified_inout`;
+  const specifier = ($) =>
+    choice($._ownership, "sending", $._nonsending_specifier);
+  return {
+    [result]: ($) =>
+      choice(
+        $[type],
+        $._grouped_result,
+        seq(
+          $._result_specifiers,
+          rename($[qualifiedResult], $.attributed_type),
+        ),
+      ),
+    [qualifiedResult]: ($) =>
+      qualifiedType(
+        $,
+        choice("sending", $._nonsending_specifier),
+        choice($[type], $._grouped_result),
+        $[qualifiedResult],
+      ),
+    [subscript]: ($) =>
+      qualifiedType(
+        $,
+        choice("isolated", "sending", $._nonsending_specifier),
+        choice(
+          $[type],
+          $._parameter_attributes_type,
+          $._grouped_subscript_type,
+        ),
+        $[subscript],
+      ),
+    [inout]: ($) =>
+      qualifiedType(
+        $,
+        choice(
+          specifier($),
+          ...(defaults ? [prec(2, seq("inout", $._const_specifier))] : []),
+        ),
+        $[type],
+        $[inout],
+      ),
+    [qualified]: ($) =>
+      qualifiedType(
+        $,
+        specifier($),
+        choice(
+          $[type],
+          $._parameter_attributes_type,
+          $._grouped_parameter_type,
+        ),
+        $[qualified],
+      ),
+  };
+}
+
+function trailingClosures($, callee, bareMacro = false) {
   return seq(
     field("function", callee),
+    bareMacro ? $._before_macro_closure : optional($._before_trailing_closure),
     field("closure", $.closure_expression),
-    repeat($.labeled_closure),
+    repeat(
+      bareMacro
+        ? seq($._before_macro_label, $.labeled_closure)
+        : $.labeled_closure,
+    ),
   );
 }
 
@@ -717,172 +831,175 @@ function memberRules(scope, declarations) {
   };
 }
 
-function regexCharacter(excluded) {
-  const first = String.raw`[\u{1f1e6}-\u{1f1ff}]{2}|[^${excluded}\p{Cc}\u00a0]`;
-  return token.immediate(
-    prec(-2, new RegExp(`(?:${first})(?:${regexCharacterTail})*`, "u")),
-  );
-}
-
 function regexNameDelimiters(rule) {
   return [rule("<", ">"), rule("'", "'")];
 }
 
-function regexQuote($, characters) {
-  return seq(
-    alias($._regex_quote_open, "\\Q"),
-    characters(alias($._regex_quoted_character, $.regex_character)),
-    choice(token.immediate("\\E"), $._regex_quote_boundary),
+function regexPair(open, close, ...body) {
+  return seq(field("opening", open), ...body, field("closing", close));
+}
+
+function regexGroup($, ...header) {
+  return regexPair(
+    alias($._regex_group_open, "("),
+    alias($._regex_group_close, ")"),
+    ...header,
   );
 }
 
-function regexEscape($, inClass) {
-  const digits = (rule) =>
-    field("digits", alias(token.immediate(rule), $.regex_hex_digits));
-  const space = alias(token.immediate(/[ \t]+/), $.regex_whitespace);
-  const braced = (...contents) =>
-    seq(
-      field("opening", token.immediate("{")),
-      ...contents,
-      field("closing", token.immediate("}")),
-    );
-  const scalar = digits(/[a-fA-F0-9]+/);
+function regexBranches($, left, right) {
+  const space = optional($.regex_verbose_whitespace);
+  const branch = (name) => seq(field(name, $.regex_concatenation), space);
+  return seq(
+    space,
+    optional(branch(left)),
+    optional(seq("|", space, optional(branch(right)))),
+  );
+}
+
+const regexGroupKinds = [
+  ["atomic_group", ">", "atomic"],
+  ["positive_lookahead_assertion", "=", "pla", "positive_lookahead"],
+  ["negative_lookahead_assertion", "!", "nla", "negative_lookahead"],
+  ["positive_lookbehind_assertion", "<=", "plb", "positive_lookbehind"],
+  ["negative_lookbehind_assertion", "<!", "nlb", "negative_lookbehind"],
+  [
+    "non_atomic_positive_lookahead_assertion",
+    "*",
+    "napla",
+    "non_atomic_positive_lookahead",
+  ],
+  [
+    "non_atomic_positive_lookbehind_assertion",
+    "<*",
+    "naplb",
+    "non_atomic_positive_lookbehind",
+  ],
+  ["script_run_group", "", "sr", "script_run"],
+  ["atomic_script_run_group", "", "asr", "atomic_script_run"],
+];
+
+function regexGroupRules() {
+  return Object.fromEntries(
+    regexGroupKinds.map(([name, symbol, ...words]) => [
+      `regex_${name}`,
+      ($) => {
+        const spelled = seq(
+          alias($._regex_kind_start, "*"),
+          choice(...words.map((word) => token.immediate(word))),
+          token.immediate(":"),
+        );
+        return regexGroup(
+          $,
+          symbol
+            ? choice(
+                seq("?", field("operator", token.immediate(symbol))),
+                spelled,
+              )
+            : spelled,
+          optional($._regex_body),
+        );
+      },
+    ]),
+  );
+}
+
+function regexCharacter($, type, quoted = false) {
   return choice(
-    seq(
-      $._regex_control_prefix,
-      optional($._regex_control_prefix),
-      field("value", $.regex_control_character),
-    ),
-    seq(alias($._regex_short_hex, "\\x"), digits(/[a-fA-F0-9]/)),
-    seq(alias($._regex_byte_hex, "\\x"), digits(/[a-fA-F0-9]{2}/)),
-    seq(
-      inClass ? $._regex_class_numeric_escape : $._regex_numeric_escape,
-      choice(
-        seq(token.immediate("\\x"), braced(scalar)),
-        seq(token.immediate("\\U"), digits(/[a-fA-F0-9]{8}/)),
-        seq(
-          token.immediate("\\u"),
-          choice(
-            digits(/[a-fA-F0-9]{4}/),
-            braced(optional(space), separated(scalar, space), optional(space)),
-          ),
-        ),
-        seq(
-          token.immediate("\\o"),
-          braced(
-            field(
-              "digits",
-              alias(token.immediate(/[0-7]+/), $.regex_octal_digits),
-            ),
-          ),
-        ),
-        seq(
-          token.immediate("\\0"),
-          field(
-            "digits",
-            alias(token.immediate(/[0-7]{1,3}/), $.regex_octal_digits),
-          ),
-        ),
-        seq(
-          token.immediate("\\N"),
-          braced(
-            optional(
-              choice(
-                seq(token.immediate(prec(1, "U+")), scalar),
-                field("name", $.regex_character_name),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
+    quoted ? alias($._regex_quoted_character, type) : type,
+    alias($.regex_partial_character, type),
   );
 }
 
-function regexEscapeToken(inClass) {
-  return token.immediate(
-    choice(
-      inClass ? /\\[abefnrt]/ : /\\[CDHORSVWXadefhnrstvw]/,
-      /\\\r\n/,
-      regexQuotedCharacter,
-    ),
+function regexQuote($, inClass) {
+  const character = regexCharacter(
+    $,
+    inClass ? $.regex_class_character : $.regex_literal_character,
+    true,
   );
-}
-
-function regexText($, characters, start = characters) {
   return seq(
-    choice(token.immediate(start), $._regex_slash),
-    repeat(choice(token.immediate(characters), $._regex_slash)),
+    $.regex_quote_start,
+    inClass ? repeat1(character) : repeat(character),
+    inClass
+      ? $.regex_quote_end
+      : choice($.regex_quote_end, $._regex_quote_boundary),
   );
 }
 
-function regexCalloutStrings() {
-  const delimiters = ["'", '"', "\x60", "^", "%", "#", "$", "{"].map(
-    (opening, i) => ({
-      opening,
-      closing: opening === "{" ? "}" : opening,
-      rule: `_regex_callout_text_${i}`,
-    }),
-  );
-  return {
-    regex_callout_string: ($) =>
-      choice(
-        ...delimiters.map(({ opening, closing, rule }) =>
-          seq(
-            token.immediate(opening),
-            optional(alias($[rule], $.regex_callout_text)),
-            token.immediate(closing),
-          ),
-        ),
-      ),
-    ...Object.fromEntries(
-      delimiters.map(({ closing, rule }) => [
-        rule,
-        ($) => regexText($, new RegExp(`[^${closing}/\\p{Cc}]+`, "u")),
-      ]),
+const regexCalloutQuotes = [
+  ["'", "single"],
+  ['"', "double"],
+  ["\x60", "backtick"],
+  ["^", "caret"],
+  ["%", "percent"],
+  ["#", "hash"],
+  ["$", "dollar"],
+  ["{", "brace"],
+];
+
+function regexBinaryClass($, operator) {
+  return prec.left(
+    seq(
+      field("left", $._regex_set),
+      repeat($._regex_trivia),
+      field("operator", token.immediate(operator)),
+      repeat($._regex_trivia),
+      field("right", $._regex_class_operand),
     ),
-  };
+  );
 }
 
-function regexHyphen($) {
-  return alias($._regex_range_dash, $.regex_character);
-}
-
-function regexRange($, start) {
+function regexClassRange($, start) {
   return seq(
     field("start", start),
     repeat($._regex_trivia),
     field("operator", alias($._regex_range_dash, "-")),
     repeat($._regex_trivia),
-    field("end", choice($._regex_class_scalar, regexHyphen($))),
+    field("end", $._regex_endpoint),
   );
 }
 
-function regexClassMember($) {
-  return seq(
+function regexDirective($, name) {
+  return regexGroup(
+    $,
+    "*",
+    field("name", alias(name, $.regex_directive_name)),
+    optional(
+      seq(token.immediate(":"), field("argument", $.regex_directive_argument)),
+    ),
+  );
+}
+
+function regexCapture($, balancing) {
+  const name = field("name", alias($._regex_capture_name, $.regex_group_name));
+  const contents = balancing
+    ? seq(
+        optional(name),
+        token.immediate("-"),
+        field("subtract", $.regex_group_name),
+      )
+    : name;
+  return regexGroup(
+    $,
     choice(
       seq(
-        optional($._regex_class_members),
-        choice(
-          $._regex_class_scalar,
-          alias(token.immediate(/\\[DdHhSsVvWw]/), $.regex_escape),
-          alias($.regex_named_escape, $.regex_escape),
-          alias($.regex_class_quote, $.regex_quote),
-          $.regex_property,
-        ),
+        choice("?", alias($._regex_python_prefix, "?P")),
+        token.immediate("<"),
+        contents,
+        token.immediate(">"),
       ),
-      seq(
-        optional(choice($._regex_after_range, $._regex_after_member)),
-        $.regex_character_class,
-      ),
-      regexHyphen($),
+      seq("?", token.immediate("'"), contents, token.immediate("'")),
     ),
-    repeat($._regex_trivia),
+    optional($._regex_body),
   );
 }
 
-function regexHyphenAfterRange($) {
-  return seq($._regex_after_range, regexHyphen($), repeat($._regex_trivia));
+function regexCondition($, ...contents) {
+  return regexPair(
+    alias($._regex_condition_open, "("),
+    alias($._regex_group_close, ")"),
+    ...contents,
+  );
 }
 
 const identifierHead = characterRanges(identifierHeads);
@@ -919,6 +1036,54 @@ function builtinAttribute($, name, optionalArguments = false) {
     $[`_${name}_at`],
     optionalArguments ? optional(args) : args,
   );
+}
+
+function abiDeclarations(scope) {
+  const member = scope !== "file";
+  const name = `${scope}_abi`;
+  const prefix = `_${scope}_declaration_prefix`;
+  return {
+    [`${name}_arguments`]: ($) =>
+      attributeArguments(
+        $,
+        choice(
+          alias($[`${name}_function`], $.function_declaration),
+          alias($[`${name}_constant`], $.constant_declaration),
+          alias($[`${name}_variable`], $.variable_declaration),
+          ...(member
+            ? [
+                alias($.protocol_initializer, $.initializer_declaration),
+                alias($[`${name}_subscript`], $.subscript_declaration),
+              ]
+            : []),
+        ),
+      ),
+    [`${name}_function`]: ($) =>
+      seq(
+        optional($[prefix]),
+        functionHead($, alias($.protocol_parameters, $.parameter_clause)),
+      ),
+    [`${name}_constant`]: ($) =>
+      seq(
+        optional($[prefix]),
+        "let",
+        alias($.typed_property, $.pattern_binding),
+      ),
+    [`${name}_variable`]: ($) =>
+      seq(
+        optional($[prefix]),
+        "var",
+        alias($.typed_property, $.pattern_binding),
+      ),
+    ...(member && {
+      [`${name}_subscript`]: ($) =>
+        subscriptHead(
+          $,
+          $[prefix],
+          alias($.protocol_subscript_parameters, $.parameter_clause),
+        ),
+    }),
+  };
 }
 
 function constPrefix($, member, guard = $._const_modifiers) {
@@ -1484,6 +1649,7 @@ const patternRules = {
       $._callable_operation,
       $._application,
       rename($.application_closure_call, $.trailing_closure_call),
+      rename($.key_path_closure_call, $.trailing_closure_call),
       $.trailing_closure_call,
     ),
   _callable_operation: ($) =>
@@ -1552,7 +1718,19 @@ const patternRules = {
       seq(field("function", $._postfix), field("arguments", $.argument_clause)),
     ),
   application_closure_call: ($) =>
-    prec.dynamic(1, trailingClosures($, $._application)),
+    prec.dynamic(
+      1,
+      choice(
+        trailingClosures($, $._application),
+        trailingClosures($, rename($._macro_head, $.macro_expansion), true),
+      ),
+    ),
+  key_path_closure_call: ($) =>
+    seq(
+      field("function", $.key_path_expression),
+      $._before_trailing_closure,
+      field("closure", $.closure_expression),
+    ),
   trailing_closure_call: ($) =>
     prec.dynamic(
       1,
@@ -1622,6 +1800,8 @@ const patternRules = {
     seq(field("key", $._expression), ":", field("value", $._expression)),
   macro_expansion: ($) => $._macro_body,
   _macro_body: ($) =>
+    prec.right(5, seq($._macro_head, optional($.argument_clause))),
+  _macro_head: ($) =>
     prec.right(
       5,
       seq(
@@ -1629,7 +1809,6 @@ const patternRules = {
         optional($.module_selector),
         field("name", $._member_name),
         optional($.generic_argument_clause),
-        optional($.argument_clause),
       ),
     ),
   key_path_expression: ($) => {
@@ -1639,9 +1818,16 @@ const patternRules = {
       seq(
         "\\",
         choice(
-          seq($._key_path_root, choice($.key_path_component, unnamed, element)),
-          $.key_path_component,
-          unnamed,
+          seq(
+            optional($._key_path_base),
+            choice($.key_path_component, unnamed),
+          ),
+          seq($._key_path_base, $._before_root_subscript, element),
+          seq(
+            optional(keyPathRoot($)),
+            alias($._key_path_dot, "."),
+            $.key_path_component,
+          ),
         ),
         repeat($.key_path_component),
       ),
@@ -1798,13 +1984,8 @@ const patternRules = {
 };
 
 const rootRules = {
-  qualified_type_name: ($) =>
-    seq(
-      field("base", typeName($)),
-      alias($._member_dot, "."),
-      field("member", $.type_identifier),
-    ),
-  _key_path_root: ($) =>
+  qualified_type_name: ($) => qualifiedName($, typeName($)),
+  _key_path_base: ($) =>
     choice(
       $._type_reference,
       $.array_type,
@@ -1814,10 +1995,11 @@ const rootRules = {
       rename($.root_optional_type, $.optional_type),
       rename($.root_unwrapped_type, $.implicitly_unwrapped_type),
     ),
-  root_optional_type: ($) =>
-    seq($._key_path_root, alias($._type_question, "?")),
+  qualified_key_path_root: ($) =>
+    qualifiedName($, keyPathRoot($), $._key_path_root_dot),
+  root_optional_type: ($) => seq(keyPathRoot($), alias($._type_question, "?")),
   root_unwrapped_type: ($) =>
-    seq($._key_path_root, alias($._type_exclamation, "!")),
+    seq(keyPathRoot($), alias($._type_exclamation, "!")),
 };
 
 function variantName(context, name) {
@@ -1929,6 +2111,13 @@ const bodyRules = {
   ...variants("bound", boundRules),
 };
 
+function parameterAttribute($) {
+  return choice(
+    alias($.escaping_attribute, $.attribute),
+    alias($.autoclosure_attribute, $.attribute),
+  );
+}
+
 function parameterAttributes($, attribute, rest, plain, attributed) {
   return prec.right(
     1,
@@ -2029,14 +2218,7 @@ function attributedType($, operand = false) {
   return prec.right(
     1,
     choice(
-      seq(
-        $._before_type_modifier,
-        "nonisolated",
-        "(",
-        "nonsending",
-        ")",
-        $._pattern_type,
-      ),
+      seq($._nonsending_specifier, $._pattern_type),
       ...(operand ? [] : [seq($._const_specifier, $._pattern_type)]),
       $._type_with_attributes,
     ),
@@ -2047,10 +2229,107 @@ function opaqueType($) {
   return seq("some", $._box_operand);
 }
 
+// Classify an element by where its modifiers are allowed, even when the
+// closing parenthesis has not yet distinguished a group from a function type.
+const groupedParameterRules = {
+  ...groupedTypes("inout", ($) =>
+    modifiedParameter($, $._inout_specifiers, $.function_qualified_inout),
+  ),
+  ...groupedTypes(
+    "parameter",
+    ($) =>
+      choice(
+        modifiedParameter(
+          $,
+          $._defaultable_inout_specifiers,
+          $.function_qualified_inout,
+        ),
+        modifiedParameter(
+          $,
+          $._parameter_specifiers,
+          $.function_qualified_parameter,
+        ),
+        modifiedParameter(
+          $,
+          choice($._subscript_specifiers, $._result_specifiers),
+          $.qualified_grouped_parameter,
+        ),
+      ),
+    ($) =>
+      seq(
+        choice(
+          $._const_specifier,
+          $._nonsending_specifier,
+          parameterAttribute($),
+        ),
+        choice(groupedType($, "parameter"), groupedType($, "inout")),
+      ),
+  ),
+  ...groupedTypes(
+    "subscript",
+    ($) =>
+      choice(
+        field("type", $._parameter_attributes_type),
+        modifiedParameter(
+          $,
+          $._subscript_specifiers,
+          $.function_qualified_subscript,
+        ),
+        modifiedParameter(
+          $,
+          $._result_specifiers,
+          $.qualified_grouped_subscript,
+        ),
+      ),
+    ($) =>
+      choice(
+        seq(
+          choice($._const_specifier, $._nonsending_specifier),
+          groupedType($, "subscript"),
+        ),
+        seq(
+          parameterAttribute($),
+          choice(groupedType($, "subscript"), groupedType($, "result")),
+        ),
+      ),
+  ),
+  ...groupedTypes(
+    "result",
+    ($) =>
+      modifiedParameter($, $._result_specifiers, $.function_qualified_result),
+    ($) =>
+      seq(
+        choice($._const_specifier, $._nonsending_specifier),
+        groupedType($, "result"),
+      ),
+  ),
+  _grouped_subscript_type: ($) =>
+    choice($._grouped_subscript, $._grouped_result),
+  _grouped_defaultable_type: ($) =>
+    choice($._grouped_parameter, $._grouped_subscript_type),
+  _grouped_parameter_type: ($) =>
+    choice($._grouped_defaultable_type, $._grouped_inout),
+  qualified_grouped_subscript: ($) =>
+    qualifiedType(
+      $,
+      choice("sending", $._nonsending_specifier),
+      choice($._parameter_attributes_type, groupedType($, "subscript")),
+      $.qualified_grouped_subscript,
+    ),
+  qualified_grouped_parameter: ($) =>
+    qualifiedType(
+      $,
+      choice("isolated", "sending", $._nonsending_specifier),
+      choice(groupedType($, "parameter"), groupedType($, "inout")),
+      $.qualified_grouped_parameter,
+    ),
+};
+
 function typeRules(context) {
   const concrete = context === "concrete";
   return {
     ...parameterTypes("function_", "_type"),
+    ...groupedParameterRules,
     _declared_type: ($) =>
       choice(
         $._type,
@@ -2071,31 +2350,42 @@ function typeRules(context) {
       choice($._constraint_type, $.function_type, $._boxed_type, $.pack_type),
     ...baseTypeRules(context),
     function_parameters: ($) => {
-      const parameter = rename($.function_type_parameter, $.tuple_type_element);
+      const parameter = choice(
+        rename($.function_type_parameter, $.tuple_type_element),
+        ...functionParameterElements.map((name) =>
+          rename($[name], $.tuple_type_element),
+        ),
+      );
       const variadic = rename($.variadic_type_parameter, $.tuple_type_element);
       return seq(
         "(",
-        repeat(seq(parameter, ",")),
         optional(
           choice(
-            parameter,
-            seq(variadic, repeat(seq(",", parameter)), optional(",")),
+            commaList(parameter),
+            seq(
+              optional(seq(separated(parameter), ",")),
+              variadic,
+              repeat(seq(",", parameter)),
+              optional(","),
+            ),
           ),
         ),
         ")",
       );
     },
     function_type_parameter: ($) =>
-      functionTypeParameter(
-        $,
-        choice(
-          $._function_parameter_target,
-          rename($.function_ownership_type, $.attributed_type),
-          rename($.function_inout_type, $.attributed_type),
+      choice(
+        field("type", $._type),
+        seq(
+          functionParameterLabel($),
+          choice(
+            field("type", $._type),
+            ...functionParameterElements.map((name) => $[`_${name}`]),
+          ),
         ),
       ),
     variadic_type_parameter: ($) =>
-      seq(functionTypeParameter($, $._type), "..."),
+      seq(optional(functionParameterLabel($)), field("type", $._type), "..."),
     function_type: ($) =>
       functionType($, $.function_parameters, $._function_result_type),
     _boxed_type: ($) =>
@@ -2117,18 +2407,26 @@ function typeRules(context) {
     box_composition: ($) =>
       seq($._constraint_type, alias($._type_ampersand, "&"), $._box_constraint),
     attributed_type: ($) => attributedType($),
-    const_parameter_attributes: ($) =>
-      seq(
-        $._const_specifier,
+    _parameter_attributes_type: ($) =>
+      choice(
         rename($.parameter_attributes, $.attributed_type),
+        rename($.specified_parameter_attributes, $.attributed_type),
+      ),
+    specified_parameter_attributes: ($) =>
+      prec.right(
+        1,
+        seq(
+          choice($._const_specifier, $._nonsending_specifier),
+          choice(
+            rename($.parameter_attributes, $.attributed_type),
+            rename($.specified_parameter_attributes, $.attributed_type),
+          ),
+        ),
       ),
     parameter_attributes: ($) =>
       parameterAttributes(
         $,
-        choice(
-          alias($.escaping_attribute, $.attribute),
-          alias($.autoclosure_attribute, $.attribute),
-        ),
+        parameterAttribute($),
         rename($.parameter_attributes, $.attributed_type),
         $._plain_type,
         rename($._type_with_attributes, $.attributed_type),
@@ -2314,6 +2612,7 @@ export default grammar({
       [$._mutate_items],
       [$.mutate_if_directive, $.empty_if_directive],
       [$._contextual_name],
+      [$._ownership],
       [$._postfix_type, $.box_suppression],
       [$._postfix_type, $._box_constraint],
       [$._type_name, $._identifier],
@@ -2326,19 +2625,25 @@ export default grammar({
       [$.wildcard_expression, $.wildcard_pattern],
       [$._type_name, $.self_expression],
       [$.regex_quantifier],
+      [$.regex_concatenation, $._regex_terms],
+      [$.regex_alternation],
+      [$.regex_class_union],
+      [$.regex_class_union, $._regex_class_item],
+      [$._regex_class_item, $.regex_class_range],
+      [$._regex_class_operand, $.regex_class_union],
       [$._context_open, $.yield_closure_expression],
       [$._context_open, $.closure_expression],
-      [$._function_result_type, $.tuple_type_element],
+      [$.function_type_parameter, $.tuple_type_element],
       ...["concrete", "signature"].flatMap((context) => [
         [
-          $[`_${context}_function_result_type`],
+          $[`${context}_function_type_parameter`],
           $[`${context}_tuple_type_element`],
         ],
         [$[`_${context}_postfix_type`], $[`_${context}_box_constraint`]],
         [$[`_${context}_postfix_type`], $[`${context}_box_suppression`]],
       ]),
       [$.operand_tuple_type_element, $.operand_parameter],
-      [$.regex_sequence, $.regex_quantification],
+      [$._regex_terms, $.regex_repetition],
     ];
   },
   externals: ($) => [
@@ -2381,43 +2686,67 @@ export default grammar({
     $.interpolation_close,
     $.regex_open,
     $.regex_close,
-    $._regex_slash,
-    $._regex_literal_space,
-    $._regex_supplementary,
-    $.regex_reference_name,
-    $._regex_short_escape,
-    $._regex_numeric_escape,
-    $._regex_class_numeric_escape,
-    $._regex_class_named_escape,
-    $._regex_quote_open,
+    $.regex_multiline_start,
+    $.regex_verbose_whitespace,
+    $.regex_literal_character,
+    $.regex_class_character,
+    $._regex_capture_name,
+    $.regex_group_name,
+    $._regex_reference_digits,
+    $._regex_empty_octal,
+    $._regex_octal,
+    $._regex_bare_hex,
     $._regex_short_hex,
     $._regex_byte_hex,
-    $._regex_multiline_start,
+    $._regex_non_newline,
+    $._regex_byte_class,
+    $._regex_control_slash,
+    $._regex_escaped_space,
+    $._regex_escape_space,
+    $.regex_unicode_character_name,
+    $.regex_quote_start,
     $._regex_quote_boundary,
-    $._regex_quote_symbol,
+    $._regex_partial_slash,
+    $._regex_quoted_character,
     $._regex_python_prefix,
+    $._regex_callout_prefix,
     $._regex_kind_start,
     $._regex_posix_open,
+    $._regex_negated_posix_open,
+    $._regex_negated_open,
+    $._regex_absent_separator,
+    $._regex_property_text,
     $._regex_range_dash,
-    $._regex_class_symbol,
-    $._regex_literal_brace,
+    $._regex_leading_dash,
+    $._regex_count_open,
     $._regex_count_space,
-    $.regex_group_open,
+    $._regex_group_open,
+    $._regex_implicit_open,
     $._regex_condition_open,
+    $._regex_named_condition_open,
     $._regex_recursion,
-    $.regex_group_close,
+    $._regex_group_close,
     $._regex_option_open,
-    $.regex_flags,
-    $._regex_literal_angle,
-    $.regex_whitespace,
+    $.regex_flag_set,
     $._regex_comment_open,
     $._regex_line_marker,
     $._regex_empty_line_marker,
     $._regex_line_content,
+    $._regex_paren_text,
+    $.regex_option_name,
+    $._regex_limit_name,
+    $._regex_accept,
+    $._regex_directive,
+    $._regex_mark,
+    $.regex_callout_name,
+    $.regex_callout_argument,
+    $._regex_block_text,
+    ...regexCalloutQuotes.map(([, name]) => $[`_regex_${name}_text`]),
     $._specialize,
     $._specialize_end,
     $._keyword_label,
     $._closure_label,
+    $._before_macro_label,
     $._conditional_cast,
     $._forced_cast,
     $._try_member,
@@ -2455,14 +2784,19 @@ export default grammar({
     $._inactive_attribute,
     $._directive_end,
     $._location_close,
-    $._location_reset,
-    $._location_number,
     $._static_string_open,
     $._after_keyword,
+    $._after_switch,
     $._after_binding_comma,
     $._payload_start,
     $._condition_prefix,
     $._condition_infix,
+    $._unchecked_call,
+    $._unchecked_infix,
+    $._before_version,
+    $._before_platform,
+    $._before_bit_width,
+    $._before_compiler_build,
     $.operator_reference,
     $.operator_name,
     $._prefix_name,
@@ -2471,6 +2805,9 @@ export default grammar({
     $._equal,
     $._arrow,
     $._member_dot,
+    $._key_path_dot,
+    $._key_path_root_dot,
+    $._before_root_subscript,
     $._import_dot,
     $._module_separator,
     $._macro_pound,
@@ -2478,7 +2815,14 @@ export default grammar({
     $._attribute_at,
     $._prefixed_type_at,
     $._before_type_modifier,
-    $._const_type,
+    $._parameter_specifiers,
+    $._inout_specifiers,
+    $._defaultable_inout_specifiers,
+    $._subscript_specifiers,
+    $._result_specifiers,
+    $._inheritance_specifiers,
+    $._operand_specifiers,
+    $._before_const_type,
     $._some_name,
     $._declaration_at,
     $._inheritance_at,
@@ -2492,11 +2836,20 @@ export default grammar({
     $._freestanding_at,
     $._available_at,
     $._back_deployed_at,
+    $._file_abi_at,
+    $._member_abi_at,
+    $._class_abi_at,
+    $._documentation_at,
+    $._originally_defined_in_at,
     $._isolated_at,
     $._convention_at,
     $._attached,
     $._subscript_open,
     $._nonmember_open,
+    $._initialized_open,
+    $._before_switch_body,
+    $._before_trailing_closure,
+    $._before_macro_closure,
     $._before_yield,
     $._yield_value_start,
     $._yield_branch_start,
@@ -2634,17 +2987,39 @@ export default grammar({
         ),
       ),
     _inherited_type: ($) =>
-      choice($._type, alias($.inherited_modifier, $.attributed_type)),
+      choice(
+        $._inheritance_target,
+        alias($.pack_expansion_type, $.pack_type),
+        seq(
+          $._inheritance_specifiers,
+          alias($.qualified_inheritance, $.attributed_type),
+        ),
+      ),
+    qualified_inheritance: ($) =>
+      prec.right(
+        1,
+        seq(
+          choice("isolated", $._const_specifier, $._nonsending_specifier),
+          choice(
+            $._inheritance_target,
+            alias($.qualified_inheritance, $.attributed_type),
+          ),
+        ),
+      ),
+    _inheritance_target: ($) =>
+      choice($._plain_type, alias($.inherited_modifier, $.attributed_type)),
     inheritance_attribute: ($) => attribute($, $._inheritance_at),
     inherited_modifier: ($) =>
       prec.right(
         1,
         choice(
-          seq("nonisolated", $._constraint_type),
-          seq(alias($.inheritance_attribute, $.attribute), $._inherited_type),
+          seq($._before_type_modifier, "nonisolated", $._plain_type),
           seq(
-            alias($.type_attribute, $.attribute),
-            alias($.inherited_modifier, $.attributed_type),
+            choice(
+              alias($.inheritance_attribute, $.attribute),
+              alias($.type_attribute, $.attribute),
+            ),
+            $._inheritance_target,
           ),
         ),
       ),
@@ -2809,7 +3184,7 @@ export default grammar({
       prec.dynamic(
         4,
         seq(
-          "{",
+          initializedOpen($),
           choice(
             seq(
               alias($.initial_will, $.accessor_declaration),
@@ -2823,7 +3198,6 @@ export default grammar({
           "}",
         ),
       ),
-    initial_init: ($) => namedAccessor($, "init", true),
     initial_will: ($) => namedAccessor($, "willSet", true),
     initial_did: ($) => namedAccessor($, "didSet", true),
     modify_accessor: ($) =>
@@ -2877,8 +3251,8 @@ export default grammar({
         "precedencegroup",
         field("name", choice($._identifier, $._self_name)),
         "{",
-        optional(
-          uniqueAttributes(
+        repeat(
+          choice(
             alias($.higher_than, $.precedencegroup_attribute),
             alias($.lower_than, $.precedencegroup_attribute),
             alias($.assignment_flag, $.precedencegroup_attribute),
@@ -2915,12 +3289,27 @@ export default grammar({
     }),
     _context_open: () => "{",
     availability_condition: ($) => {
-      const argument = choice("*", $.availability_argument);
+      const argument = alias($.condition_platform, $.availability_argument);
+      const clause = (keyword, args) =>
+        seq(keyword, $._same_line, "(", args, ")");
       return choice(
-        seq("#available", $._same_line, "(", separated(argument), ")"),
-        seq("#unavailable", $._same_line, "(", commaList(argument), ")"),
+        clause(
+          "#available",
+          seq(
+            repeat(seq(argument, ",")),
+            "*",
+            repeat(seq(",", choice(argument, "*"))),
+          ),
+        ),
+        clause("#unavailable", commaList(argument)),
       );
     },
+    condition_platform: ($) =>
+      seq(
+        $._before_platform,
+        choice($._identifier, $._projection, $._self_name),
+        optional($._availability_version),
+      ),
     availability_argument: ($) => seq($._identifier, $._availability_version),
     _availability_version: ($) => alias($._platform_version, $.version),
     _platform_version: ($) =>
@@ -2943,6 +3332,7 @@ export default grammar({
         $.boolean_literal,
         $._identifier,
         $._platform_query,
+        $._bit_width_query,
         $._version_query,
         $._import_query,
         $._compiler_query,
@@ -2950,17 +3340,10 @@ export default grammar({
         alias($.directive_negation, $.prefix_expression),
         alias($.directive_group, $.parenthesized_expression),
         alias($.directive_call, $.call_expression),
+        seq($._unchecked_call, alias($.unchecked_call, $.call_expression)),
       ),
     directive_sequence: ($) =>
-      seq(
-        field("operand", $._directive_operand),
-        repeat1(
-          seq(
-            field("operator", alias($._condition_infix, $.infix_operator)),
-            field("operand", $._directive_operand),
-          ),
-        ),
-      ),
+      conditionSequence($, $._directive_operand, $._condition_infix),
     directive_negation: ($) =>
       seq(
         field("operator", alias($._condition_prefix, $.prefix_operator)),
@@ -2970,12 +3353,17 @@ export default grammar({
     ...keywordNameRules("_platform_query", [
       "os",
       "arch",
+      "objectFormat",
       "targetEnvironment",
       "hasFeature",
       "hasAttribute",
+      "_ptrauth",
       "_runtime",
       "_endian",
+    ]),
+    ...keywordNameRules("_bit_width_query", [
       "_pointerBitWidth",
+      "_hasAtomicBitWidth",
     ]),
     ...keywordNameRules("_version_query", ["swift", "compiler"]),
     ...keywordNameRules("_import_query", ["canImport"]),
@@ -2988,20 +3376,67 @@ export default grammar({
         );
       return choice(
         call($._platform_query, $.platform_arguments),
-        call($._version_query, $.version_arguments),
+        call($._bit_width_query, $.bit_width_arguments),
+        call(choice($._version_query, $._compiler_query), $.version_arguments),
         call($._import_query, $.import_arguments),
         call($._compiler_query, $.compiler_arguments),
       );
     },
-    platform_arguments: ($) =>
-      seq("(", alias($.platform_argument, $.argument), optional(","), ")"),
-    platform_argument: ($) => field("value", $._identifier),
-    version_arguments: ($) =>
-      seq("(", alias($.version_argument, $.argument), optional(","), ")"),
+    unchecked_call: ($) =>
+      seq(
+        field("function", $._directive_path),
+        field("arguments", alias($.unchecked_arguments, $.argument_clause)),
+      ),
+    unchecked_arguments: ($) =>
+      seq(
+        "(",
+        optional(
+          commaList(
+            choice(
+              alias($.unchecked_argument, $.argument),
+              seq($._before_version, alias($.import_version, $.argument)),
+            ),
+          ),
+        ),
+        ")",
+      ),
+    unchecked_argument: ($) =>
+      seq(
+        optional(seq(field("label", $._argument_name), ":")),
+        field(
+          "value",
+          choice(
+            $._unchecked_operand,
+            alias($.unchecked_sequence, $.infix_expression),
+            $._operator_reference,
+          ),
+        ),
+      ),
+    unchecked_sequence: ($) =>
+      conditionSequence($, $._unchecked_operand, $._unchecked_infix),
+    _unchecked_operand: ($) =>
+      choice(
+        $._operand,
+        seq($._before_version, $.version),
+        alias($.unchecked_comparison, $.prefix_expression),
+      ),
+    unchecked_comparison: ($) =>
+      seq(
+        field("operator", $.prefix_operator),
+        $._before_version,
+        field("operand", $.version),
+      ),
+    _directive_name: ($) =>
+      choice($._identifier, $._projection, $._shorthand_argument),
+    platform_arguments: ($) => predicateArguments($, $.platform_argument),
+    platform_argument: ($) => field("value", $._directive_name),
+    bit_width_arguments: ($) =>
+      predicateArguments($, $.platform_argument, $._before_bit_width),
+    version_arguments: ($) => predicateArguments($, $.version_argument),
     version_argument: ($) =>
       field("value", alias($.version_comparison, $.prefix_expression)),
     compiler_arguments: ($) =>
-      seq("(", alias($.diagnostic_message, $.argument), optional(","), ")"),
+      predicateArguments($, $.diagnostic_message, $._before_compiler_build),
     import_arguments: ($) =>
       seq(
         "(",
@@ -3021,7 +3456,7 @@ export default grammar({
         field("value", choice($.version, $.string_literal)),
       ),
     _directive_path: ($) =>
-      choice($._identifier, alias($.directive_member, $.member_expression)),
+      choice($._directive_name, alias($.directive_member, $.member_expression)),
     directive_member: ($) =>
       member($, $._directive_path, field("member", $._member_name)),
     version_comparison: ($) =>
@@ -3067,7 +3502,7 @@ export default grammar({
         $._same_line,
         "(",
         choice(
-          seq(alias($._location_reset, ")"), $._directive_end),
+          seq(")", $._directive_end),
           seq(
             "file",
             ":",
@@ -3075,7 +3510,6 @@ export default grammar({
             ",",
             "line",
             ":",
-            $._location_number,
             $.integer_literal,
             alias($._location_close, ")"),
           ),
@@ -3097,9 +3531,14 @@ export default grammar({
         token.immediate("("),
       ),
     static_string: ($) =>
+      choice(
+        seq(alias($._static_string_open, $.string_open), $.string_close),
+        $._nonempty_static_string,
+      ),
+    _nonempty_static_string: ($) =>
       seq(
         alias($._static_string_open, $.string_open),
-        repeat(choice($.string_content, $._string_escape)),
+        repeat1(choice($.string_content, $._string_escape)),
         $.string_close,
       ),
     _label: ($) => choice("_", $._named_label),
@@ -3161,6 +3600,11 @@ export default grammar({
         builtinAttribute($, "freestanding"),
         builtinAttribute($, "available"),
         builtinAttribute($, "back_deployed"),
+        builtinAttribute($, "file_abi"),
+        builtinAttribute($, "member_abi"),
+        builtinAttribute($, "class_abi"),
+        builtinAttribute($, "documentation"),
+        builtinAttribute($, "originally_defined_in"),
       ),
     _attribute: ($) =>
       choice(
@@ -3269,6 +3713,10 @@ export default grammar({
     ...keywordNameRules("_isolation_kind", ["any"]),
     ...keywordNameRules("_convention_kind", ["c", "swift", "thin", "block"]),
     ...keywordNameRules("_convention_label", ["cType"]),
+    ...keywordNameRules("_visibility_label", ["visibility"]),
+    ...keywordNameRules("_visibility_level", accessModifiers),
+    ...keywordNameRules("_metadata_label", ["metadata"]),
+    ...keywordNameRules("_module_label", ["module"]),
     ...keywordNameRules(
       "_standalone_version",
       standaloneVersions,
@@ -3363,6 +3811,55 @@ export default grammar({
           repeat($._attribute_token),
         ),
       ),
+    ...abiDeclarations("file"),
+    ...abiDeclarations("member"),
+    ...abiDeclarations("class"),
+    documentation_arguments: ($) =>
+      attributeArguments(
+        $,
+        optional(
+          commaList(
+            choice(
+              alias($.visibility_argument, $.argument),
+              alias($.metadata_argument, $.argument),
+            ),
+          ),
+        ),
+      ),
+    visibility_argument: ($) =>
+      seq(
+        field("label", $._visibility_label),
+        ":",
+        field("value", $._visibility_level),
+      ),
+    metadata_argument: ($) =>
+      seq(
+        field("label", $._metadata_label),
+        ":",
+        field("value", choice($._identifier, $._projection, $.string_literal)),
+      ),
+    originally_defined_in_arguments: ($) => {
+      const wildcard = seq(
+        alias("*", $.operator_name),
+        optional($._availability_version),
+      );
+      return attributeArguments(
+        $,
+        seq(
+          alias($.original_module_argument, $.argument),
+          ",",
+          repeat(seq(wildcard, ",")),
+          $.availability_argument,
+          repeat(seq(",", choice(wildcard, $.availability_argument))),
+        ),
+      );
+    },
+    original_module_argument: ($) =>
+      seq(
+        field("label", $._module_label),
+        ":",
+        field("value", alias($._nonempty_static_string, $.string_literal)),
+      ),
     isolated_arguments: ($) => attributeArguments($, $._isolation_kind),
     convention_arguments: ($) =>
       attributeArguments(
@@ -3440,53 +3937,26 @@ export default grammar({
     closure_result: ($) =>
       seq(alias($._arrow, "->"), field("type", $._function_result_type)),
     _const_specifier: ($) =>
-      prec.right(repeat1(alias($._const_type, "_const"))),
+      prec.right(repeat1(seq($._before_const_type, "_const"))),
     ...parameterTypes("", "_declared_type"),
-    _sending_specifier: ($) =>
-      prec.right(1, seq(optional($._const_specifier), "sending")),
-    _inout_specifier: ($) => seq(optional($._const_specifier), "inout"),
-    _ownership_specifier: ($) =>
-      seq(optional($._const_specifier), $._ownership),
-    _ownership: ($) => {
-      const ownership = choice("borrowing", "consuming", "__owned", "__shared");
-      const isolation = seq(optional($._before_type_modifier), "isolated");
-      return prec.right(
-        1,
-        choice(
-          seq(ownership, optional(isolation)),
-          seq(isolation, optional(ownership)),
-        ),
+    _nonsending_specifier: ($) =>
+      seq($._before_type_modifier, "nonisolated", "(", "nonsending", ")"),
+    _ownership: () => {
+      const ownership = choice(
+        "inout",
+        "borrowing",
+        "consuming",
+        "__owned",
+        "__shared",
+      );
+      return choice(
+        ownership,
+        "isolated",
+        prec.dynamic(1, seq(ownership, "isolated")),
+        prec.dynamic(1, seq("isolated", ownership)),
       );
     },
-    _const_inout_specifier: ($) =>
-      prec(
-        2,
-        choice(
-          seq($._const_specifier, "inout"),
-          seq("inout", $._const_specifier),
-        ),
-      ),
-    const_inout_type: ($) =>
-      seq($._const_inout_specifier, $._signature_parameter_target),
-    parameter_annotation: ($) =>
-      typeAnnotation(
-        choice(
-          $._signature_parameter_target,
-          alias($.signature_ownership_type, $.attributed_type),
-          alias($.const_inout_type, $.attributed_type),
-        ),
-      ),
-    inout_annotation: ($) =>
-      typeAnnotation(alias($.signature_inout_type, $.attributed_type)),
-    subscript_annotation: ($) => typeAnnotation($._signature_parameter_target),
-    closure_annotation: ($) =>
-      typeAnnotation(
-        choice(
-          $._parameter_target,
-          alias($.ownership_type, $.attributed_type),
-          alias($.inout_type, $.attributed_type),
-        ),
-      ),
+    closure_annotation: ($) => parameterAnnotation($, false),
     variadic_annotation: ($) => typeAnnotation($._type),
     type_annotation: ($) => typeAnnotation($._declared_type),
     ...typeRules("inferred"),
@@ -3496,6 +3966,34 @@ export default grammar({
       ...typeRules("signature"),
       opaque_type: opaqueType,
       ...parameterTypes("", "_declared_type", true),
+      parameter_annotation: ($) => parameterAnnotation($, true),
+      inout_annotation: ($) =>
+        seq(
+          ":",
+          choice(
+            field("type", $._grouped_inout),
+            modifiedParameter($, $._inout_specifiers, $.qualified_inout),
+          ),
+        ),
+      subscript_annotation: ($) =>
+        seq(
+          ":",
+          choice(
+            field(
+              "type",
+              choice(
+                $._declared_type,
+                $._parameter_attributes_type,
+                $._grouped_subscript_type,
+              ),
+            ),
+            modifiedParameter(
+              $,
+              $._subscript_specifiers,
+              $.qualified_subscript,
+            ),
+          ),
+        ),
       variadic_annotation: ($) => typeAnnotation($._type),
     }),
     any_type: () => field("name", "Any"),
@@ -3531,22 +4029,24 @@ export default grammar({
     operand_parameters: ($) =>
       seq(
         "(",
-        optional(commaList(alias($.operand_parameter, $.tuple_type_element))),
+        optional(
+          commaList(
+            choice(
+              alias($.operand_parameter, $.tuple_type_element),
+              alias($.operand_element, $.tuple_type_element),
+            ),
+          ),
+        ),
         ")",
       ),
     operand_parameter: ($) =>
-      seq(
-        optional(seq("_", ":")),
-        field(
-          "type",
-          choice(
-            $._operand_type,
-            alias($.operand_inout_type, $.attributed_type),
-            rename($.parameter_attributes, $.attributed_type),
-          ),
-        ),
+      seq(optional(seq("_", ":")), field("type", $._operand_type)),
+    ...groupedTypes("operand", ($) =>
+      choice(
+        field("type", rename($.parameter_attributes, $.attributed_type)),
+        modifiedParameter($, $._operand_specifiers, $.function_qualified_inout),
       ),
-    operand_inout_type: ($) => seq("inout", $._function_parameter_target),
+    ),
     function_effects: ($) => effects($.throws_clause),
     throws_clause: ($) => choice("rethrows", $._plain_throws),
     plain_effects: ($) => effects(alias($._plain_throws, $.throws_clause)),
@@ -3626,308 +4126,455 @@ export default grammar({
     regex_literal: ($) =>
       seq(
         $.regex_open,
-        optional(alias($._regex_multiline_start, $.regex_whitespace)),
-        repeat($.regex_global_option),
         optional(field("pattern", $.regex_pattern)),
         $.regex_close,
       ),
     regex_pattern: ($) =>
-      field("body", choice($.regex_alternation, $.regex_sequence)),
-    regex_alternation: ($) =>
-      seq(
-        optional($.regex_sequence),
-        repeat1(seq("|", optional($.regex_sequence))),
+      choice(
+        seq(
+          choice($.regex_multiline_start, repeat1($.regex_global_option)),
+          optional($._regex_body),
+        ),
+        seq(
+          field("body", $.regex_alternation),
+          optional($.regex_verbose_whitespace),
+        ),
       ),
-    regex_sequence: ($) =>
-      repeat1(
+    _regex_body: ($) => {
+      const space = $.regex_verbose_whitespace;
+      return choice(
+        space,
+        seq(
+          optional(space),
+          field("body", $.regex_alternation),
+          optional(space),
+        ),
+      );
+    },
+    regex_alternation: ($) => {
+      const space = optional($.regex_verbose_whitespace);
+      const branch = seq($.regex_concatenation, space);
+      return choice(
+        $.regex_concatenation,
+        seq(
+          optional(branch),
+          "|",
+          repeat(seq(space, optional(branch), "|")),
+          optional(seq(space, $.regex_concatenation)),
+        ),
+      );
+    },
+    regex_concatenation: ($) => $._regex_terms,
+    _regex_terms: ($) =>
+      seq(
+        optional(seq($._regex_terms, optional($.regex_verbose_whitespace))),
         choice(
           $._regex_atom,
           $.regex_anchor,
-          $.regex_quote,
-          alias($.regex_assertion, $.regex_group),
-          $.regex_directive,
-          $.regex_quantification,
-          $.regex_option_setting,
-          $._regex_trivia,
+          $.regex_match_reset,
+          $.regex_quoted_sequence,
+          $._regex_assertion,
+          $.regex_backtracking_directive,
+          $.regex_repetition,
+          $.regex_flag_setting,
+          $.regex_comment_group,
+          $.regex_verbose_comment,
         ),
       ),
-    _regex_trivia: ($) => choice($.regex_whitespace, $.regex_comment),
-    regex_quantification: ($) =>
+    _regex_trivia: ($) =>
+      choice($.regex_verbose_whitespace, $.regex_verbose_comment),
+    regex_repetition: ($) =>
       seq(
         field("operand", $._regex_atom),
-        optional($.regex_whitespace),
+        optional($.regex_verbose_whitespace),
         field("quantifier", $.regex_quantifier),
       ),
-    regex_quantifier: ($) => {
-      const space = optional(alias($._regex_count_space, $.regex_whitespace));
-      return seq(
-        choice(
-          field("operator", choice("*", "+", "?")),
-          seq(
-            field("opening", "{"),
-            space,
-            choice(
-              seq(field("count", $.regex_count), space),
-              seq(
-                field("minimum", $.regex_count),
-                space,
-                ",",
-                space,
-                optional(seq(field("maximum", $.regex_count), space)),
-              ),
-              seq(",", space, field("maximum", $.regex_count), space),
-            ),
-            field("closing", "}"),
-          ),
-        ),
+    regex_quantifier: ($) =>
+      seq(
+        field("amount", $.regex_quant_amount),
         optional(
           seq(
-            optional($.regex_whitespace),
+            optional($.regex_verbose_whitespace),
             field("modifier", choice("?", "+")),
+          ),
+        ),
+      ),
+    regex_quant_amount: ($) =>
+      choice(
+        field("operator", choice("*", "+", "?")),
+        regexPair(
+          alias($._regex_count_open, "{"),
+          token.immediate("}"),
+          $.regex_quant_range,
+        ),
+      ),
+    regex_quant_range: ($) => {
+      const space = optional(
+        alias($._regex_count_space, $.regex_verbose_whitespace),
+      );
+      return seq(
+        space,
+        choice(
+          seq(field("count", $.regex_decimal_digits), space),
+          seq(
+            field("minimum", $.regex_decimal_digits),
+            space,
+            token.immediate(","),
+            space,
+            optional(seq(field("maximum", $.regex_decimal_digits), space)),
+          ),
+          seq(
+            token.immediate(","),
+            space,
+            field("maximum", $.regex_decimal_digits),
+            space,
           ),
         ),
       );
     },
-    regex_count: () => token.immediate(/[0-9]+/),
+    regex_decimal_digits: () => token.immediate(/[0-9]+/),
     _regex_atom: ($) =>
       choice(
-        $.regex_character,
-        $.regex_wildcard,
-        alias($._regex_short_escape, $.regex_escape),
-        alias(regexEscapeToken(false), $.regex_escape),
-        $.regex_escape,
-        $.regex_property,
+        regexCharacter($, $.regex_literal_character),
+        alias(token.immediate("."), $.regex_wildcard),
+        $._regex_escape,
+        $.regex_character_class_escape,
+        $._regex_property,
         $.regex_backreference,
-        $.regex_subpattern,
+        $.regex_subpattern_call,
         $.regex_character_class,
-        $.regex_group,
-        $.regex_conditional,
+        $._regex_group,
+        $.regex_conditional_group,
         $.regex_absent_function,
         $.regex_callout,
-        alias($.accept_directive, $.regex_directive),
+        alias($.regex_accept_directive, $.regex_backtracking_directive),
       ),
-    regex_character: ($) =>
+    regex_anchor: () => token.immediate(choice("^", "$", /\\[AbBGZzyY]/)),
+    regex_match_reset: () => token.immediate("\\K"),
+    _regex_escape: ($) =>
       choice(
-        regexCharacter(String.raw`</\\()\x5b|*+?.^$\{`),
-        $._regex_slash,
-        $._regex_literal_space,
-        $._regex_supplementary,
-        $._regex_literal_brace,
-        $._regex_literal_angle,
+        $.regex_literal_escape,
+        $.regex_control_escape,
+        $.regex_control_sequence,
+        $.regex_octal_escape,
+        $.regex_hex_escape,
+        $.regex_unicode_escape,
+        $.regex_named_unicode_escape,
       ),
-    regex_wildcard: () => ".",
-    regex_anchor: () => token.immediate(choice("^", "$", /\\[AbBGKZzyY]/)),
-    regex_escape: ($) => regexEscape($, false),
-    regex_class_escape: ($) => regexEscape($, true),
-    _regex_control_prefix: () =>
+    regex_literal_escape: ($) =>
       choice(
-        token.immediate("\\c"),
-        token.immediate("\\C-"),
-        token.immediate("\\M-"),
+        token.immediate(/\\[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/),
+        $._regex_escaped_space,
       ),
-    regex_control_character: () => token.immediate(/[\x20-.0-~]/),
-    regex_character_name: () => token.immediate(/[^}/\r\n]+/),
-    regex_named_escape: ($) =>
+    regex_control_escape: () => token.immediate(/\\[aefnrt]/),
+    regex_backspace_escape: () => token.immediate("\\b"),
+    regex_character_class_escape: ($) =>
+      choice(
+        $._regex_byte_class,
+        $._regex_non_newline,
+        token.immediate(/\\[DHORSVWXdhsvw]/),
+      ),
+    regex_control_sequence: ($) =>
       seq(
-        $._regex_class_named_escape,
-        token.immediate("\\N"),
-        field("opening", token.immediate("{")),
-        optional(field("name", $.regex_character_name)),
-        field("closing", token.immediate("}")),
-      ),
-    regex_quote: ($) => regexQuote($, repeat),
-    regex_class_quote: ($) => regexQuote($, repeat1),
-    _regex_quoted_character: ($) =>
-      choice(
-        regexCharacter(String.raw`\\`),
-        $._regex_supplementary,
-        $._regex_quote_symbol,
-      ),
-    regex_comment: ($) =>
-      choice(
-        seq(
-          alias($._regex_comment_open, "("),
-          token.immediate("?"),
-          token.immediate("#"),
-          optional(alias(token.immediate(/[^)]+/), $.regex_comment_content)),
-          token.immediate(")"),
+        choice(
+          token.immediate("\\c"),
+          token.immediate("\\C-"),
+          seq(token.immediate("\\M-"), optional(token.immediate("\\C-"))),
         ),
+        $.regex_control_character,
+      ),
+    regex_control_character: ($) =>
+      choice(token.immediate(/[\x20-\x2e\x30-\x7e]/), $._regex_control_slash),
+    regex_octal_escape: ($) =>
+      choice(
+        alias($._regex_empty_octal, "\\0"),
+        seq(
+          alias($._regex_octal, "\\0"),
+          field(
+            "digits",
+            alias(token.immediate(/[0-7]{1,3}/), $.regex_octal_digits),
+          ),
+        ),
+        seq(
+          token.immediate("\\o"),
+          regexPair(
+            token.immediate("{"),
+            token.immediate("}"),
+            field("digits", $.regex_octal_digits),
+          ),
+        ),
+      ),
+    regex_octal_digits: () => token.immediate(/[0-7]+/),
+    regex_hex_escape: ($) =>
+      choice(
+        alias($._regex_bare_hex, "\\x"),
+        seq(
+          alias($._regex_short_hex, "\\x"),
+          field(
+            "digits",
+            alias(token.immediate(/[a-fA-F0-9]/), $.regex_hexadecimal_digits),
+          ),
+        ),
+        seq(
+          alias($._regex_byte_hex, "\\x"),
+          field(
+            "digits",
+            alias(
+              token.immediate(/[a-fA-F0-9]{2}/),
+              $.regex_hexadecimal_digits,
+            ),
+          ),
+        ),
+        seq(
+          token.immediate("\\x"),
+          regexPair(
+            token.immediate("{"),
+            token.immediate("}"),
+            field("digits", $.regex_hexadecimal_digits),
+          ),
+        ),
+      ),
+    regex_unicode_escape: ($) => {
+      const space = alias($._regex_escape_space, $.regex_verbose_whitespace);
+      const scalar = field("digits", $.regex_hexadecimal_digits);
+      return choice(
+        seq(
+          token.immediate("\\U"),
+          field(
+            "digits",
+            alias(
+              token.immediate(/[a-fA-F0-9]{8}/),
+              $.regex_hexadecimal_digits,
+            ),
+          ),
+        ),
+        seq(
+          token.immediate("\\u"),
+          choice(
+            field(
+              "digits",
+              alias(
+                token.immediate(/[a-fA-F0-9]{4}/),
+                $.regex_hexadecimal_digits,
+              ),
+            ),
+            regexPair(
+              token.immediate("{"),
+              token.immediate("}"),
+              optional(space),
+              separated(scalar, space),
+              optional(space),
+            ),
+          ),
+        ),
+      );
+    },
+    regex_hexadecimal_digits: () => token.immediate(/[a-fA-F0-9]+/),
+    regex_named_unicode_escape: ($) =>
+      seq(
+        token.immediate("\\N"),
+        regexPair(
+          token.immediate("{"),
+          token.immediate("}"),
+          optional(
+            choice(
+              seq(
+                token.immediate("U+"),
+                field("digits", $.regex_hexadecimal_digits),
+              ),
+              field("name", $.regex_unicode_character_name),
+            ),
+          ),
+        ),
+      ),
+    regex_partial_character: ($) =>
+      seq($._regex_partial_slash, token.immediate(/\//)),
+    regex_quote_end: () => token.immediate("\\E"),
+    regex_quoted_sequence: ($) => regexQuote($, false),
+    regex_class_quote: ($) => regexQuote($, true),
+    regex_comment_group: ($) =>
+      regexPair(
+        alias($._regex_comment_open, "("),
+        token.immediate(")"),
+        token.immediate("?"),
+        token.immediate("#"),
+        optional(alias($._regex_paren_text, $.regex_comment_content)),
+      ),
+    regex_verbose_comment: ($) =>
+      choice(
         alias($._regex_empty_line_marker, "#"),
         seq(
           alias($._regex_line_marker, "#"),
           alias($._regex_line_content, $.regex_comment_content),
         ),
       ),
-    regex_property: ($) =>
-      choice(
-        seq(
-          choice("\\p", "\\P"),
-          field("opening", token.immediate("{")),
+    _regex_property: ($) =>
+      choice($.regex_character_property, $.regex_posix_character_property),
+    regex_character_property: ($) =>
+      seq(
+        choice(token.immediate("\\p"), token.immediate("\\P")),
+        regexPair(
+          token.immediate("{"),
+          token.immediate("}"),
           $._regex_property_contents,
-          field("closing", token.immediate("}")),
         ),
-        seq(
-          field("opening", alias($._regex_posix_open, "[")),
-          token.immediate(":"),
-          $._regex_property_contents,
-          token.immediate(":"),
-          field("closing", token.immediate("]")),
+      ),
+    regex_posix_character_property: ($) =>
+      seq(
+        choice(
+          seq(
+            field("opening", alias($._regex_posix_open, "[")),
+            token.immediate(":"),
+          ),
+          seq(
+            field("opening", alias($._regex_negated_posix_open, "[")),
+            token.immediate(":"),
+            token.immediate("^"),
+          ),
         ),
+        $._regex_property_contents,
+        token.immediate(":"),
+        field("closing", token.immediate("]")),
       ),
     _regex_property_contents: ($) =>
       seq(
-        optional(token.immediate("^")),
-        field("name", $.regex_property_name),
+        field("name", alias($._regex_property_text, $.regex_property_name)),
         optional(
-          seq(token.immediate("="), field("value", $.regex_property_name)),
+          seq(
+            token.immediate("="),
+            field(
+              "value",
+              alias($._regex_property_text, $.regex_property_value),
+            ),
+          ),
         ),
       ),
-    regex_property_name: () => token.immediate(/[\w\s.-]+/),
-    regex_reference_name: () =>
-      token.immediate(new RustRegex(regexReferenceName)),
     _regex_sign: () => choice(token.immediate("+"), token.immediate("-")),
-    regex_recursion_level: ($) => seq($._regex_sign, $.regex_count),
-    regex_reference_number: ($) =>
-      choice(
-        token.immediate(/[0-9]+/),
-        seq(field("sign", $._regex_sign), $.regex_count),
-      ),
+    regex_recursion_level: ($) => seq($._regex_sign, $.regex_decimal_digits),
+    _regex_number: ($) =>
+      seq(optional($._regex_sign), field("group", $.regex_decimal_digits)),
     _regex_reference: ($) =>
-      choice(
-        field("name", $.regex_reference_name),
-        field("group", $.regex_reference_number),
-      ),
+      choice(field("name", $.regex_group_name), $._regex_number),
     regex_backreference: ($) =>
       choice(
         seq(
           "\\k",
-          field("opening", token.immediate("{")),
-          field("name", $.regex_reference_name),
-          field("closing", token.immediate("}")),
+          regexPair(
+            token.immediate("{"),
+            token.immediate("}"),
+            field("name", $.regex_group_name),
+          ),
         ),
         seq(
           "\\g",
-          field("opening", token.immediate("{")),
-          $._regex_reference,
-          field("closing", token.immediate("}")),
+          regexPair(
+            token.immediate("{"),
+            token.immediate("}"),
+            $._regex_reference,
+          ),
         ),
         ...regexNameDelimiters((open, close) =>
           seq(
             "\\k",
-            field("opening", token.immediate(open)),
-            $._regex_reference,
-            optional($.regex_recursion_level),
-            field("closing", token.immediate(close)),
+            regexPair(
+              token.immediate(open),
+              token.immediate(close),
+              $._regex_reference,
+              optional(field("level", $.regex_recursion_level)),
+            ),
           ),
         ),
-        seq("\\g", field("group", $.regex_reference_number)),
         seq(
-          "\\",
+          choice("\\", seq("\\g", optional($._regex_sign))),
           field(
             "group",
-            alias(token.immediate(/[1-9][0-9]*/), $.regex_reference_number),
+            alias($._regex_reference_digits, $.regex_decimal_digits),
           ),
         ),
-        seq(
-          field("opening", $.regex_group_open),
+        regexGroup(
+          $,
           alias($._regex_python_prefix, "?P"),
           token.immediate("="),
-          field("name", $.regex_reference_name),
-          field("closing", $.regex_group_close),
+          field("name", $.regex_group_name),
         ),
       ),
-    regex_subpattern: ($) =>
+    regex_subpattern_call: ($) =>
       choice(
         ...regexNameDelimiters((open, close) =>
           seq(
             "\\g",
-            field("opening", token.immediate(open)),
-            $._regex_reference,
-            field("closing", token.immediate(close)),
+            regexPair(
+              token.immediate(open),
+              token.immediate(close),
+              $._regex_reference,
+            ),
           ),
         ),
-        seq(
-          field("opening", $.regex_group_open),
+        regexGroup(
+          $,
           choice(
             seq(
               choice(
                 seq("?", token.immediate("&")),
                 seq(alias($._regex_python_prefix, "?P"), token.immediate(">")),
               ),
-              field("name", $.regex_reference_name),
+              field("name", $.regex_group_name),
             ),
             seq("?", token.immediate("R")),
-            seq("?", field("group", $.regex_reference_number)),
+            seq("?", $._regex_number),
           ),
-          field("closing", $.regex_group_close),
         ),
       ),
-    regex_group: ($) =>
-      seq(
-        field("opening", $.regex_group_open),
-        optional(field("kind", $.regex_group_specifier)),
-        optional(field("body", $.regex_pattern)),
-        field("closing", $.regex_group_close),
-      ),
-    regex_assertion: ($) =>
-      seq(
-        field("opening", $.regex_group_open),
-        field("kind", alias($.assertion_kind, $.regex_group_specifier)),
-        optional(field("body", $.regex_pattern)),
-        field("closing", $.regex_group_close),
-      ),
-    assertion_kind: ($) =>
+    _regex_group: ($) =>
       choice(
-        seq(
-          "?",
-          choice(
-            ...["=", "!", "*", "<=", "<!", "<*"].map((op) =>
-              token.immediate(op),
-            ),
-          ),
-        ),
-        seq(
-          alias($._regex_kind_start, "*"),
-          alias(
-            token.immediate(
-              /pla|positive_lookahead|nla|negative_lookahead|plb|positive_lookbehind|nlb|negative_lookbehind|napla|non_atomic_positive_lookahead|naplb|non_atomic_positive_lookbehind/,
-            ),
-            $.regex_group_kind,
-          ),
-          token.immediate(":"),
-        ),
+        $.regex_capturing_group,
+        $.regex_non_capturing_group,
+        $.regex_named_capturing_group,
+        $.regex_balancing_group,
+        $.regex_branch_reset_group,
+        $.regex_atomic_group,
+        $.regex_scoped_flags_group,
+        $.regex_script_run_group,
+        $.regex_atomic_script_run_group,
       ),
-    regex_group_specifier: ($) =>
+    _regex_assertion: ($) =>
       choice(
-        seq(
-          choice("?", alias($._regex_python_prefix, "?P")),
-          token.immediate("<"),
-          $._regex_group_name,
-          token.immediate(">"),
-        ),
-        seq(
-          "?",
-          token.immediate("'"),
-          $._regex_group_name,
-          token.immediate("'"),
-        ),
-        seq("?", choice(token.immediate("|"), token.immediate(">"))),
-        seq("?", optional($._regex_options), token.immediate(":")),
-        seq(
-          alias($._regex_kind_start, "*"),
-          alias(
-            token.immediate(/atomic|sr|script_run|asr|atomic_script_run/),
-            $.regex_group_kind,
-          ),
-          token.immediate(":"),
-        ),
+        $.regex_positive_lookahead_assertion,
+        $.regex_negative_lookahead_assertion,
+        $.regex_positive_lookbehind_assertion,
+        $.regex_negative_lookbehind_assertion,
+        $.regex_non_atomic_positive_lookahead_assertion,
+        $.regex_non_atomic_positive_lookbehind_assertion,
       ),
-    regex_option_setting: ($) =>
-      seq(
+    ...regexGroupRules(),
+    regex_capturing_group: ($) => regexGroup($, optional($._regex_body)),
+    regex_non_capturing_group: ($) =>
+      choice(
+        regexPair(
+          alias($._regex_implicit_open, "("),
+          alias($._regex_group_close, ")"),
+          optional($._regex_body),
+        ),
+        regexGroup($, "?", token.immediate(":"), optional($._regex_body)),
+      ),
+    regex_branch_reset_group: ($) =>
+      regexGroup($, "?", token.immediate("|"), optional($._regex_body)),
+    regex_named_capturing_group: ($) => regexCapture($, false),
+    regex_balancing_group: ($) => regexCapture($, true),
+    regex_scoped_flags_group: ($) =>
+      regexGroup(
+        $,
+        "?",
+        $._regex_options,
+        token.immediate(":"),
+        optional($._regex_body),
+      ),
+    regex_flag_setting: ($) =>
+      regexPair(
         alias($._regex_option_open, "("),
+        token.immediate(")"),
         token.immediate("?"),
         optional($._regex_options),
-        token.immediate(")"),
       ),
     _regex_options: ($) =>
       choice(
@@ -3939,214 +4586,211 @@ export default grammar({
           optional(
             field(
               "disable",
-              alias(token.immediate(/[iJmnsUxwDPSW]+/), $.regex_flags),
+              alias(token.immediate(/[iJmnsUxwDPSW]+/), $.regex_flag_set),
             ),
           ),
         ),
       ),
     _regex_enabled: ($) =>
       repeat1(
-        choice(
-          field("enable", $.regex_flags),
-          seq(
-            token.immediate("y"),
-            token.immediate("{"),
-            field("enable", alias(token.immediate(/[gw]/), $.regex_flags)),
-            token.immediate("}"),
-          ),
-        ),
+        field("enable", choice($.regex_flag_set, $.regex_text_segment_option)),
       ),
-    _regex_group_name: ($) =>
-      choice(
-        field("name", $.regex_reference_name),
-        seq(
-          optional(field("name", $.regex_reference_name)),
-          token.immediate("-"),
-          field("subtract", $.regex_reference_name),
+    regex_text_segment_option: () =>
+      seq(
+        token.immediate("y"),
+        regexPair(
+          token.immediate("{"),
+          token.immediate("}"),
+          choice(token.immediate("g"), token.immediate("w")),
         ),
       ),
     regex_character_class: ($) =>
       seq(
-        field("opening", "["),
-        optional("^"),
         choice(
-          $.regex_class_set,
+          field("opening", "["),
           seq(
-            field("left", $.regex_class_set),
-            repeat1(
+            field("opening", alias($._regex_negated_open, "[")),
+            token.immediate("^"),
+          ),
+        ),
+        repeat($._regex_trivia),
+        field("body", $._regex_set),
+        repeat($._regex_trivia),
+        field("closing", token.immediate("]")),
+      ),
+    _regex_set: ($) =>
+      choice(
+        $._regex_class_operand,
+        $.regex_class_intersection,
+        $.regex_class_subtraction,
+        $.regex_class_symmetric_difference,
+      ),
+    regex_class_intersection: ($) => regexBinaryClass($, "&&"),
+    regex_class_subtraction: ($) => regexBinaryClass($, "--"),
+    regex_class_symmetric_difference: ($) => regexBinaryClass($, "~~"),
+    _regex_class_operand: ($) =>
+      choice($._regex_class_item, $.regex_class_union),
+    regex_class_union: ($) => {
+      const dash = alias($._regex_range_dash, $.regex_class_character);
+      const afterRange = seq(
+        $.regex_class_range,
+        repeat($._regex_trivia),
+        dash,
+      );
+      const member = choice($._regex_class_item, afterRange);
+      return choice(
+        afterRange,
+        seq(
+          choice(alias($._regex_leading_dash, $.regex_class_character), member),
+          repeat1(seq(repeat($._regex_trivia), member)),
+        ),
+      );
+    },
+    _regex_class_item: ($) =>
+      choice(
+        $._regex_endpoint,
+        $.regex_class_range,
+        alias(
+          token.immediate(/\\[DdHhSsVvWw]/),
+          $.regex_character_class_escape,
+        ),
+        alias($.regex_class_quote, $.regex_quoted_sequence),
+        $._regex_property,
+        $.regex_character_class,
+      ),
+    _regex_endpoint: ($) =>
+      choice(
+        regexCharacter($, $.regex_class_character),
+        $.regex_backspace_escape,
+        $._regex_escape,
+      ),
+    regex_class_range: ($) => regexClassRange($, $._regex_endpoint),
+    regex_conditional_group: ($) =>
+      regexGroup(
+        $,
+        "?",
+        field(
+          "condition",
+          choice(
+            $.regex_reference_condition,
+            $.regex_recursion_condition,
+            $.regex_define_condition,
+            $.regex_version_condition,
+            $._regex_group,
+            $._regex_assertion,
+          ),
+        ),
+        regexBranches($, "yes_pattern", "no_pattern"),
+      ),
+    regex_reference_condition: ($) => {
+      const level = optional(field("level", $.regex_recursion_level));
+      return choice(
+        regexCondition(
+          $,
+          choice(
+            seq($._regex_number, level),
+            ...regexNameDelimiters((open, close) =>
               seq(
-                field("operator", $.regex_set_operator),
-                field("right", $.regex_class_set),
+                token.immediate(open),
+                $._regex_reference,
+                token.immediate(close),
               ),
             ),
           ),
         ),
-        field("closing", "]"),
-      ),
-    regex_set_operator: () => token.immediate(choice("&&", "--", "~~")),
-    regex_class_set: ($) =>
-      seq(
-        repeat($._regex_trivia),
-        choice(
-          $._regex_class_members,
-          seq(
-            choice(regexClassMember($), regexHyphenAfterRange($)),
-            regexHyphen($),
-            repeat($._regex_trivia),
+        regexPair(
+          alias($._regex_named_condition_open, "("),
+          alias($._regex_group_close, ")"),
+          field("name", $.regex_group_name),
+          level,
+        ),
+      );
+    },
+    regex_define_condition: ($) => regexCondition($, token.immediate("DEFINE")),
+    regex_recursion_condition: ($) =>
+      regexCondition(
+        $,
+        alias($._regex_recursion, "R"),
+        optional(
+          choice(
+            field("group", $.regex_decimal_digits),
+            seq(token.immediate("&"), field("name", $.regex_group_name)),
           ),
         ),
       ),
-    _regex_class_members: ($) =>
-      choice(
-        $._regex_after_range,
-        $._regex_after_member,
-        regexHyphenAfterRange($),
-      ),
-    _regex_after_member: regexClassMember,
-    _regex_after_range: ($) =>
-      seq(
-        choice(
-          seq(optional($._regex_class_members), $.regex_class_range),
-          seq(
-            optional($._regex_after_range),
-            alias($.regex_hyphen_range, $.regex_class_range),
-          ),
-        ),
-        repeat($._regex_trivia),
-      ),
-    _regex_class_scalar: ($) =>
-      choice(
-        alias(regexCharacter(String.raw`\x5b\]\\/&~\x2d`), $.regex_character),
-        alias($._regex_slash, $.regex_character),
-        alias($._regex_literal_space, $.regex_character),
-        alias($._regex_supplementary, $.regex_character),
-        alias($._regex_short_escape, $.regex_escape),
-        alias(regexEscapeToken(true), $.regex_escape),
-        alias($.regex_class_escape, $.regex_escape),
-        alias($._regex_class_symbol, $.regex_character),
-      ),
-    regex_class_range: ($) => regexRange($, $._regex_class_scalar),
-    regex_hyphen_range: ($) => regexRange($, regexHyphen($)),
-    regex_conditional: ($) =>
-      seq(
-        field("opening", $.regex_group_open),
-        "?",
-        choice(
-          seq(
-            alias($._regex_condition_open, $.regex_group_open),
-            $._regex_known_condition,
-            $.regex_group_close,
-          ),
-          field(
-            "condition",
-            choice($.regex_group, alias($.regex_assertion, $.regex_group)),
-          ),
-        ),
-        optional(field("consequence", $.regex_sequence)),
-        optional(seq("|", optional(field("alternative", $.regex_sequence)))),
-        field("closing", $.regex_group_close),
-      ),
-    _regex_known_condition: ($) =>
-      choice(
-        $._regex_number_condition,
-        ...regexNameDelimiters((open, close) =>
-          seq(
-            open,
-            choice(
-              $._regex_number_condition,
-              field("name", $.regex_reference_name),
-            ),
-            token.immediate(close),
-          ),
-        ),
-        "DEFINE",
-        seq(
-          alias($._regex_recursion, "R"),
-          optional(
-            choice(
-              field("group", alias($.regex_count, $.regex_reference_number)),
-              seq(token.immediate("&"), field("name", $.regex_reference_name)),
-            ),
-          ),
-        ),
-        seq(
-          "VERSION",
-          choice(token.immediate("="), token.immediate(">=")),
-          $.regex_version,
-        ),
-      ),
-    regex_version: ($) =>
-      seq($.regex_count, token.immediate("."), $.regex_count),
-    _regex_number_condition: ($) =>
-      seq(
-        field("group", $.regex_reference_number),
-        optional($.regex_recursion_level),
+    regex_version_condition: ($) =>
+      regexCondition(
+        $,
+        token.immediate("VERSION"),
+        field("operator", choice(token.immediate("="), token.immediate(">="))),
+        field("major", $.regex_decimal_digits),
+        token.immediate("."),
+        field("minor", $.regex_decimal_digits),
       ),
     regex_absent_function: ($) =>
-      prec(
-        1,
-        seq(
-          field("opening", $.regex_group_open),
-          choice(
-            seq("?", "~", optional(field("body", $.regex_pattern))),
-            seq(
-              "?",
-              "~",
-              "|",
-              optional(field("absent", $.regex_sequence)),
-              optional(
-                seq("|", optional(field("expression", $.regex_sequence))),
+      regexGroup(
+        $,
+        "?",
+        token.immediate("~"),
+        choice(
+          optional($._regex_body),
+          seq(
+            alias($._regex_absent_separator, "|"),
+            regexBranches($, "absent", "expression"),
+          ),
+        ),
+      ),
+    regex_backtracking_directive: ($) =>
+      choice(
+        regexGroup(
+          $,
+          "*",
+          optional(field("name", alias($._regex_mark, $.regex_directive_name))),
+          token.immediate(":"),
+          field("argument", $.regex_directive_argument),
+        ),
+        regexDirective($, $._regex_directive),
+      ),
+    regex_accept_directive: ($) => regexDirective($, $._regex_accept),
+    regex_directive_argument: ($) => $._regex_paren_text,
+    regex_global_option: ($) =>
+      regexGroup(
+        $,
+        "*",
+        choice(
+          field("name", $.regex_option_name),
+          seq(
+            field("name", alias($._regex_limit_name, $.regex_option_name)),
+            token.immediate("="),
+            field("value", $.regex_decimal_digits),
+          ),
+        ),
+      ),
+    regex_callout: ($) =>
+      regexGroup(
+        $,
+        choice(
+          seq(
+            alias($._regex_callout_prefix, "?C"),
+            optional(
+              choice(
+                field("number", $.regex_decimal_digits),
+                $.regex_callout_string,
               ),
             ),
           ),
-          field("closing", $.regex_group_close),
-        ),
-      ),
-    regex_directive: ($) =>
-      seq(
-        field("opening", $.regex_group_open),
-        choice(
           seq(
             "*",
-            optional(token.immediate("MARK")),
-            token.immediate(":"),
-            $.regex_directive_name,
-          ),
-          seq(
-            "*",
-            choice("FAIL", "F", "COMMIT", "PRUNE", "SKIP", "THEN"),
-            optional(seq(token.immediate(":"), $.regex_directive_name)),
-          ),
-        ),
-        field("closing", $.regex_group_close),
-      ),
-    accept_directive: ($) =>
-      seq(
-        field("opening", $.regex_group_open),
-        "*",
-        "ACCEPT",
-        optional(seq(token.immediate(":"), $.regex_directive_name)),
-        field("closing", $.regex_group_close),
-      ),
-    regex_directive_name: ($) => regexText($, /[^)/\p{Cc}]+/u),
-    regex_callout: ($) =>
-      seq(
-        field("opening", $.regex_group_open),
-        choice(
-          seq("?C", optional(choice($.regex_count, $.regex_callout_string))),
-          seq(
-            "*",
-            field("name", $.regex_reference_name),
+            field("name", $.regex_callout_name),
             optional($.regex_callout_tag),
             optional($.regex_callout_arguments),
           ),
           seq(
             "?",
-            $.regex_callout_contents,
+            $.regex_callout_block,
             optional($.regex_callout_tag),
             optional(
               choice(
-                // Swift keyword extraction would skip whitespace before X.
                 token.immediate(prec(-1, "X")),
                 token.immediate("<"),
                 token.immediate(">"),
@@ -4154,58 +4798,37 @@ export default grammar({
             ),
           ),
         ),
-        field("closing", $.regex_group_close),
       ),
-    ...regexCalloutStrings(),
     regex_callout_tag: ($) =>
-      seq(
-        field("opening", token.immediate("[")),
-        field("name", $.regex_reference_name),
-        field("closing", token.immediate("]")),
+      regexPair(
+        token.immediate("["),
+        token.immediate("]"),
+        field("name", alias($.regex_group_name, $.regex_callout_tag_name)),
       ),
     regex_callout_arguments: ($) =>
-      seq(
-        field("opening", token.immediate("{")),
+      regexPair(
+        token.immediate("{"),
+        token.immediate("}"),
         separated($.regex_callout_argument, token.immediate(",")),
-        field("closing", token.immediate("}")),
       ),
-    regex_callout_argument: ($) => regexText($, /[^,}/\p{Cc}]+/u),
-    regex_callout_contents: ($) =>
-      seq(
-        field("opening", token.immediate("{")),
-        choice($.regex_callout_contents, $.regex_callout_text),
-        field("closing", token.immediate("}")),
-      ),
-    regex_callout_text: ($) =>
-      regexText($, /[^}/\p{Cc}]+/u, /[^{}/\p{Cc}][^}/\p{Cc}]*/u),
-    regex_global_option: ($) =>
-      seq(
-        field("opening", $.regex_group_open),
-        "*",
+    regex_callout_block: ($) =>
+      regexPair(
+        token.immediate("{"),
+        token.immediate("}"),
         choice(
-          "CRLF",
-          "CR",
-          "ANYCRLF",
-          "ANY",
-          "LF",
-          "NUL",
-          "BSR_ANYCRLF",
-          "BSR_UNICODE",
-          "NOTEMPTY_ATSTART",
-          "NOTEMPTY",
-          "NO_AUTO_POSSESS",
-          "NO_DOTSTAR_ANCHOR",
-          "NO_JIT",
-          "NO_START_OPT",
-          "UTF",
-          "UCP",
-          seq(
-            choice("LIMIT_DEPTH", "LIMIT_HEAP", "LIMIT_MATCH"),
-            token.immediate("="),
-            $.regex_count,
+          $.regex_callout_block,
+          alias($._regex_block_text, $.regex_callout_text),
+        ),
+      ),
+    regex_callout_string: ($) =>
+      choice(
+        ...regexCalloutQuotes.map(([open, name]) =>
+          regexPair(
+            token.immediate(open),
+            token.immediate(open === "{" ? "}" : open),
+            optional(alias($[`_regex_${name}_text`], $.regex_callout_text)),
           ),
         ),
-        field("closing", $.regex_group_close),
       ),
 
     _word: () =>

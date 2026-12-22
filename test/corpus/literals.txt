@@ -20,8 +20,9 @@ let s = q / b
       value: (regex_literal
         (regex_open)
         pattern: (regex_pattern
-          body: (regex_sequence
-            (regex_character)))
+          body: (regex_alternation
+            (regex_concatenation
+              (regex_literal_character))))
         (regex_close))))
   (constant_declaration
     (pattern_binding
@@ -73,10 +74,11 @@ let r = ##/a/b/##
       value: (regex_literal
         (regex_open)
         pattern: (regex_pattern
-          body: (regex_sequence
-            (regex_character)
-            (regex_character)
-            (regex_character)))
+          body: (regex_alternation
+            (regex_concatenation
+              (regex_literal_character)
+              (regex_literal_character)
+              (regex_literal_character))))
         (regex_close)))))
 
 ==================
@@ -490,13 +492,13 @@ let r = /[[a])]/
       value: (regex_literal
         (regex_open)
         pattern: (regex_pattern
-          body: (regex_sequence
-            (regex_character_class
-              (regex_class_set
-                (regex_character_class
-                  (regex_class_set
-                    (regex_character)))
-                (regex_character)))))
+          body: (regex_alternation
+            (regex_concatenation
+              (regex_character_class
+                body: (regex_class_union
+                  (regex_character_class
+                    body: (regex_class_character))
+                  (regex_class_character))))))
         (regex_close)))))
 
 ==================
@@ -512,10 +514,11 @@ let r = /a\\ /
       value: (regex_literal
         (regex_open)
         pattern: (regex_pattern
-          body: (regex_sequence
-            (regex_character)
-            (regex_escape)
-            (regex_character)))
+          body: (regex_alternation
+            (regex_concatenation
+              (regex_literal_character)
+              (regex_literal_escape)
+              (regex_literal_character))))
         (regex_close)))))
 
 ==================

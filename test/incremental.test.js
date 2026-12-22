@@ -68,6 +68,122 @@ test("A second colon changes an argument label into a module selector", () => {
   assert.equal(name.childForFieldName("name")?.text, "x");
 });
 
+test("A second dot moves the preceding name and comment into the key path root", () => {
+  const source = "let k = \\Outer /* gap */.S.a";
+  const startIndex = source.lastIndexOf(".");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: ".", hasError: false },
+    { startIndex, deleteCount: 2, insert: " .. ", hasError: true },
+    { startIndex, deleteCount: 4, insert: "..", hasError: false },
+    { startIndex, deleteCount: 1, insert: "", hasError: false },
+    { startIndex, deleteCount: 0, insert: ".", hasError: false },
+  ]);
+  const [path] = root.descendantsOfType("key_path_expression");
+  assert.deepEqual(
+    path.children.map((child) => [child.type, child.text]),
+    [
+      ["\\", "\\"],
+      ["qualified_type", "Outer /* gap */.S"],
+      [".", "."],
+      ["key_path_component", ".a"],
+    ],
+  );
+});
+
+test("Editing dots after a subscript changes where the key path ends", () => {
+  for (const source of ["\\A[foo(0)].b", "\\A.B[0] /* gap */.b"]) {
+    const startIndex = source.lastIndexOf(".");
+    checkHistory(source, [
+      { startIndex, deleteCount: 1, insert: " .. ", hasError: true },
+      { startIndex, deleteCount: 4, insert: ".", hasError: false },
+      { startIndex, deleteCount: 1, insert: "...", hasError: true },
+      { startIndex, deleteCount: 3, insert: ".", hasError: false },
+    ]);
+  }
+});
+
+test("Changing a scoped flag restores capture and whitespace rules after the group", () => {
+  const source = "#/(?n:(a) (b)) (c)/#";
+  const root = checkHistory(source, [
+    { startIndex: 4, deleteCount: 1, insert: "x", hasError: false },
+    { startIndex: 4, deleteCount: 1, insert: "nx", hasError: false },
+    { startIndex: 4, deleteCount: 2, insert: "n", hasError: false },
+  ]);
+  assert.deepEqual(
+    root
+      .descendantsOfType("regex_non_capturing_group")
+      .map((node) => node.text),
+    ["(a)", "(b)"],
+  );
+  assert.equal(root.descendantsOfType("regex_capturing_group")[0].text, "(c)");
+});
+
+test("An edit can join a grapheme, invalidate a quantifier or change a class operator", () => {
+  const root = checkHistory("#/e+[a~~b&&c]/#", [
+    { startIndex: 3, deleteCount: 0, insert: "\u0301", hasError: false },
+    { startIndex: 5, deleteCount: 0, insert: "\u0301", hasError: true },
+    { startIndex: 5, deleteCount: 1, insert: "", hasError: false },
+    { startIndex: 7, deleteCount: 2, insert: "-", hasError: false },
+  ]);
+  assert.equal(
+    root.descendantsOfType("regex_repetition")[0].childForFieldName("operand")
+      ?.text,
+    "e\u0301",
+  );
+  assert.equal(
+    root
+      .descendantsOfType("regex_class_intersection")[0]
+      .childForFieldName("left")?.text,
+    "a-b",
+  );
+});
+
+test("Renaming a capture reclassifies a later regex condition across a group and an alternative", () => {
+  const source = "let r = #/(?:(?<x>a))|(?(x)b|c)/#";
+  const name = source.indexOf("x");
+  const end = source.lastIndexOf("x") + 1;
+  const root = checkHistory(source, [
+    { startIndex: name, deleteCount: 1, insert: "y", hasError: false },
+    { startIndex: end, deleteCount: 0, insert: "+", hasError: false },
+    { startIndex: name, deleteCount: 1, insert: "x", hasError: true },
+    { startIndex: end + 1, deleteCount: 0, insert: "2", hasError: false },
+    { startIndex: end, deleteCount: 2, insert: "", hasError: false },
+  ]);
+  const [condition] = root.descendantsOfType("regex_conditional_group");
+  assert.equal(
+    condition.childForFieldName("condition")?.childForFieldName("name")?.text,
+    "x",
+  );
+});
+
+test("A combining mark changes a recursion condition into a named reference or a group", () => {
+  const source = "#/(?<Ŕ>a)(?(R)b)/#";
+  const startIndex = source.lastIndexOf("R") + 1;
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: "\u0301", hasError: false },
+    { startIndex, deleteCount: 1, insert: "\u0300", hasError: false },
+    { startIndex, deleteCount: 1, insert: "", hasError: false },
+    { startIndex, deleteCount: 0, insert: "\u0301", hasError: false },
+  ]);
+  const [condition] = root.descendantsOfType("regex_conditional_group");
+  assert.equal(
+    condition.childForFieldName("condition")?.childForFieldName("name")?.text,
+    "R\u0301",
+  );
+});
+
+test("Shortening a capture name restores the condition after a storage overflow", () => {
+  const long = "x".repeat(1021);
+  const source = `/(?<x>a)(?(${long})b)/`;
+  const startIndex = source.indexOf("x");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 1, insert: long, hasError: true },
+    { startIndex, deleteCount: long.length, insert: "x", hasError: false },
+  ]);
+  const [condition] = root.descendantsOfType("regex_conditional_group");
+  assert.equal(condition.childForFieldName("condition")?.text, `(${long})`);
+});
+
 test("Changing both hash counts restores the extended regex and its byte range", () => {
   const source = "let r = #/a/b/#";
   const root = checkHistory(source, [
@@ -112,7 +228,12 @@ test("Editing indentation across an interpolation revalidates the closing quotes
 });
 
 for (const [name, source, delimiter, leaf] of [
-  ["regex group", "let r = #/(?x:a|b)/#\nlet z = 1", ")", "regex_group"],
+  [
+    "regex group",
+    "let r = #/(?x:a|b)/#\nlet z = 1",
+    ")",
+    "regex_scoped_flags_group",
+  ],
   [
     "string interpolation",
     'let s = #"a \\#(n)"#\nlet z = 1',
@@ -167,6 +288,18 @@ test("Deleting and restoring a regex delimiter reclassifies a slash-prefixed ope
   assert.equal(root.descendantsOfType("regex_literal")[0].text, "/-x/");
 });
 
+test("Editing the last regex character changes the following operator from postfix to infix", () => {
+  const root = checkHistory("/a/+ (b)", [
+    { startIndex: 2, deleteCount: 0, insert: "*", hasError: false },
+    { startIndex: 5, deleteCount: 1, insert: "", hasError: true },
+    { startIndex: 2, deleteCount: 1, insert: "", hasError: false },
+    { startIndex: 4, deleteCount: 0, insert: " ", hasError: false },
+    { startIndex: 2, deleteCount: 0, insert: "*", hasError: false },
+  ]);
+  assert.equal(root.descendantsOfType("regex_literal")[0].text, "/a*/");
+  assert.equal(root.descendantsOfType("infix_operator")[0].text, "+");
+});
+
 test("Text beyond an operator moves its end before a regex or a generic clause", () => {
   const regex = checkHistory("let r = +/a", [
     { startIndex: 11, deleteCount: 0, insert: "/", hasError: false },
@@ -181,6 +314,55 @@ test("Text beyond an operator moves its end before a regex or a generic clause",
     { startIndex: 8, deleteCount: 2, insert: "", hasError: false },
   ]);
   assert.equal(name.descendantsOfType("operator_name")[0].text, "+<");
+});
+
+test("A switch looks past a comment and its closing brace after an edit", () => {
+  const source =
+    "struct S { var a: Int = switch a + x /*gap*/ { default: 0 } }";
+  const subject = source.indexOf("x");
+  const start = source.indexOf("default");
+  const end = source.lastIndexOf(" }");
+  const observers = " { didSet {} }";
+  const root = checkHistory(source, [
+    { startIndex: end, deleteCount: 0, insert: observers, hasError: true },
+    { startIndex: start, deleteCount: 0, insert: "\n", hasError: false },
+    { startIndex: start, deleteCount: 1, insert: "", hasError: true },
+    { startIndex: subject, deleteCount: 1, insert: "1", hasError: false },
+    { startIndex: subject, deleteCount: 1, insert: "x", hasError: true },
+    { startIndex: start, deleteCount: 7, insert: "case _", hasError: false },
+  ]);
+  const [expression] = root.descendantsOfType("switch_expression");
+  assert.equal(expression.childForFieldName("value")?.text, "a + x");
+  assert.equal(
+    root.descendantsOfType("accessor_block")[0].text,
+    "{ didSet {} }",
+  );
+});
+
+test("Editing a property initializer changes whether get can precede init", () => {
+  const source = "struct S { var a: Int = 1 { get { 1 } init {} } }";
+  const startIndex = source.indexOf("1");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 1, insert: "f", hasError: true },
+    { startIndex, deleteCount: 1, insert: "1", hasError: false },
+    {
+      startIndex: startIndex + 1,
+      deleteCount: 1,
+      insert: "\n",
+      hasError: true,
+    },
+    {
+      startIndex: startIndex + 1,
+      deleteCount: 1,
+      insert: " ",
+      hasError: false,
+    },
+  ]);
+  const [property] = root.descendantsOfType("variable_declaration");
+  assert.deepEqual(
+    property.childForFieldName("body")?.namedChildren.map((node) => node.text),
+    ["get { 1 }", "init {}"],
+  );
 });
 
 test("A CRLF inside a block comment controls separation of Unicode bindings", () => {
@@ -200,10 +382,10 @@ test("Inserting extended mode changes the quantifier operand from space to a", (
   const root = checkHistory("#/a +/#", [
     { startIndex: 2, deleteCount: 0, insert: "(?x)", hasError: false },
   ]);
-  const quantification = root.descendantsOfType("regex_quantification")[0];
+  const quantification = root.descendantsOfType("regex_repetition")[0];
   assert.equal(quantification.childForFieldName("operand")?.text, "a");
   assert.equal(
-    quantification.descendantsOfType("regex_whitespace")[0].text,
+    quantification.descendantsOfType("regex_verbose_whitespace")[0].text,
     " ",
   );
 });
@@ -215,7 +397,7 @@ test("An edit can complete a reserved regex spelling after several literal angle
     { startIndex, deleteCount: 0, insert: "}>", hasError: true },
     { startIndex, deleteCount: 2, insert: "", hasError: false },
   ]);
-  assert.equal(root.descendantsOfType("regex_group").length, 1);
+  assert.equal(root.descendantsOfType("regex_capturing_group").length, 1);
 });
 
 test("Replacing LF with CR preserves infix whitespace at the start of a line", () => {
@@ -285,6 +467,8 @@ test("Editing a separator or a name changes the syntax on both sides", () => {
     ["guard let x = a, let y = b else {}", "let "],
     ["if let x, y == b {}", "="],
     ["guard a { b }.ok else {}", ".ok"],
+    ["if #a() /* gap */ {}", "()"],
+    ["if #a /* gap */ .ok {}", ".ok"],
     ["return -1", " "],
     ["@A(b, c) func f() {}", ","],
     ["typealias T = A & anyThing", "Thing"],
@@ -297,11 +481,41 @@ test("Editing a separator or a name changes the syntax on both sides", () => {
   }
 });
 
-test("A source location reset depends on the most recent setting across edits", () => {
+test("A label after a comment extends the macro before the guard else clause", () => {
+  const source = "guard #a {} /* gap */ else {}";
+  const startIndex = source.indexOf("else");
+  const insert = "else: {} ";
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert, hasError: false },
+    { startIndex, deleteCount: insert.length, insert: "", hasError: false },
+    { startIndex, deleteCount: 0, insert, hasError: false },
+  ]);
+  const [label] = root.descendantsOfType("labeled_closure");
+  assert.equal(label.childForFieldName("label")?.text, "else");
+});
+
+test("Adding an argument clause moves didSet from the macro to the property", () => {
+  const source = "var x: Int = #a { didSet {} }";
+  const startIndex = source.indexOf(" {");
+  const property = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: "()", hasError: false },
+  ]);
+  assert.equal(
+    property.descendantsOfType("accessor_block")[0].text,
+    "{ didSet {} }",
+  );
+  const macro = checkHistory(property.text, [
+    { startIndex, deleteCount: 2, insert: "", hasError: false },
+  ]);
+  const [binding] = macro.descendantsOfType("pattern_binding");
+  assert.equal(binding.childForFieldName("value")?.text, "#a { didSet {} }");
+});
+
+test("A source location reset survives removing and restoring its setting", () => {
   const setting = '#sourceLocation(file: "x", line: 1)\n';
   const source = `${setting}let a = "x"\n#sourceLocation()\n`;
   checkHistory(source, [
-    { startIndex: 0, deleteCount: setting.length, insert: "", hasError: true },
+    { startIndex: 0, deleteCount: setting.length, insert: "", hasError: false },
     { startIndex: 0, deleteCount: 0, insert: setting, hasError: false },
   ]);
 });
@@ -419,6 +633,115 @@ test("Repairing a truncated yield value restores its operator and accessor", () 
   assert.equal(root.descendantsOfType("yield_statement")[0].text, "yield &x");
 });
 
+test("Qualifying concurrent moves the adjacent parentheses to the attribute in a generic argument", () => {
+  const source = "let _ = Array<@concurrent()async->Int>()";
+  const name = source.indexOf("concurrent");
+  const effects = source.indexOf("async");
+  const root = checkHistory(source, [
+    { startIndex: name, deleteCount: 0, insert: "M.", hasError: true },
+    { startIndex: effects + 2, deleteCount: 0, insert: " ()", hasError: false },
+    { startIndex: name, deleteCount: 2, insert: "", hasError: true },
+    { startIndex: effects, deleteCount: 3, insert: "", hasError: false },
+  ]);
+  assert.equal(root.descendantsOfType("attribute_arguments").length, 0);
+  const [type] = root.descendantsOfType("function_type");
+  assert.equal(type.childForFieldName("parameters")?.text, "()");
+});
+
+test("Renaming an attribute rechecks the signature of each occurrence", () => {
+  const source = "@abi(func old()) @MainActor @A() func f() {}";
+  const startIndex = source.indexOf("A()");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 3, insert: "abi(func g())", hasError: false },
+    { startIndex: 1, deleteCount: 3, insert: "M.abi", hasError: true },
+    { startIndex: 7, deleteCount: 10, insert: "x", hasError: false },
+    { startIndex: 1, deleteCount: 5, insert: "abi", hasError: true },
+    { startIndex: 1, deleteCount: 3, insert: "A", hasError: false },
+  ]);
+  assert.equal(
+    root.descendantsOfType("attribute_arguments").at(-1)?.text,
+    "(func g())",
+  );
+});
+
+test("Editing a later platform rechecks its version and accepts a repeated alias", () => {
+  const source = "if #available(macOS 14, /* platform */ Foo, *) {}";
+  const startIndex = source.indexOf("Foo");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 3, insert: "iOS", hasError: true },
+    {
+      startIndex: startIndex + 3,
+      deleteCount: 0,
+      insert: " 17",
+      hasError: false,
+    },
+    { startIndex, deleteCount: 3, insert: "OSX", hasError: false },
+    { startIndex, deleteCount: 6, insert: "Foo", hasError: false },
+  ]);
+  assert.deepEqual(
+    root.descendantsOfType("availability_argument").map((node) => node.text),
+    ["macOS 14", "Foo"],
+  );
+});
+
+test("A type after an ownership specifier changes isolated from a name to a modifier", () => {
+  const source = "func f(x: inout isolated) {}";
+  const startIndex = source.indexOf(")");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: " A", hasError: false },
+    { startIndex, deleteCount: 2, insert: " borrowing A", hasError: true },
+    { startIndex, deleteCount: 12, insert: "", hasError: false },
+  ]);
+  assert.equal(root.descendantsOfType("type_identifier")[0].text, "isolated");
+});
+
+test("Editing an inherited type rechecks isolated before a where clause", () => {
+  const source = "struct S<T>: isolated where T: P {}";
+  const startIndex = source.indexOf(" where");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: " Q", hasError: false },
+    { startIndex, deleteCount: 0, insert: " isolated", hasError: true },
+    { startIndex, deleteCount: 9, insert: " nonisolated", hasError: false },
+    { startIndex, deleteCount: 14, insert: "", hasError: false },
+  ]);
+  assert.equal(root.descendantsOfType("type_identifier")[0].text, "isolated");
+});
+
+test("Editing the last specifier rechecks ownership and default arguments", () => {
+  const source = "func f(x: isolated inout sending A = A()) {}";
+  const startIndex = source.indexOf("sending");
+  checkHistory(source, [
+    { startIndex, deleteCount: 8, insert: "", hasError: true },
+    { startIndex, deleteCount: 0, insert: "_const ", hasError: false },
+    { startIndex, deleteCount: 7, insert: "borrowing ", hasError: true },
+    { startIndex, deleteCount: 10, insert: "sending ", hasError: false },
+  ]);
+});
+
+test("An arrow turns a grouped inout type or an invalid tuple into function parameters", () => {
+  const source = "func f(x: (inout Int)) {}";
+  const startIndex = source.indexOf(")");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: ",", hasError: false },
+    { startIndex, deleteCount: 1, insert: ", Int", hasError: true },
+    {
+      startIndex: startIndex + 6,
+      deleteCount: 0,
+      insert: " -> Void",
+      hasError: false,
+    },
+    { startIndex, deleteCount: 5, insert: "", hasError: false },
+    {
+      startIndex: startIndex + 1,
+      deleteCount: 8,
+      insert: " = 1",
+      hasError: true,
+    },
+    { startIndex: startIndex + 1, deleteCount: 4, insert: "", hasError: false },
+  ]);
+  assert.equal(root.descendantsOfType("tuple_type")[0].text, "(inout Int)");
+});
+
 test("Adding a type after _const changes a type name into a modifier", () => {
   const source = "func f(x: _const) {}";
   const startIndex = source.indexOf(")");
@@ -496,7 +819,7 @@ test("A class escape can precede a trailing hyphen or subtraction but cannot sta
     { startIndex, deleteCount: 1, insert: "", hasError: true },
     { startIndex, deleteCount: 1, insert: "", hasError: false },
   ]);
-  assert.equal(root.descendantsOfType("regex_character")[0].text, "-");
+  assert.equal(root.descendantsOfType("regex_class_character")[0].text, "-");
 });
 
 test("Changing a range endpoint revalidates its escape and restores the field", () => {
@@ -509,7 +832,7 @@ test("Changing a range endpoint revalidates its escape and restores the field", 
       startIndex: startIndex + 4,
       deleteCount: 0,
       insert: " 41",
-      hasError: true,
+      hasError: false,
     },
     { startIndex: startIndex + 4, deleteCount: 3, insert: "", hasError: false },
   ]);
@@ -608,6 +931,30 @@ test("Editing a version switches the parsed branch and restores it after an erro
     root.descendantsOfType("constant_declaration").map((node) => node.text),
     ["let x = 0"],
   );
+});
+
+test("Editing a guard or operator rechecks untouched calls in the same condition", () => {
+  const source =
+    "#if swift(>=7) && (A || B || C || D || E || F || G || unknown(A))\n#endif";
+  const version = source.indexOf("7");
+  const operator = source.indexOf("&&");
+  const root = checkHistory(source, [
+    { startIndex: version, deleteCount: 1, insert: "6", hasError: true },
+    { startIndex: operator, deleteCount: 2, insert: "||", hasError: false },
+    { startIndex: version, deleteCount: 1, insert: "7", hasError: true },
+    { startIndex: operator, deleteCount: 2, insert: "&&", hasError: false },
+  ]);
+  assert.deepEqual(
+    root.descendantsOfType("call_expression").map((node) => node.text),
+    ["swift(>=7)", "unknown(A)"],
+  );
+});
+
+test("Predicate validation follows an edit to the enclosing branch", () => {
+  checkHistory("#if false\n#if unknown(A)\n#endif\n#endif", [
+    { startIndex: 4, deleteCount: 5, insert: "true", hasError: true },
+    { startIndex: 4, deleteCount: 4, insert: "false", hasError: false },
+  ]);
 });
 
 test("Changing an outer guard revisits unchanged inner clauses and the following declaration", () => {

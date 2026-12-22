@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
+import { buildParser, createTreeSitter } from "../scripts/tree-sitter.js";
 import { createParser } from "./support/parser.js";
+
+test("A grouped parameter's type field belongs only to its tuple element", () => {
+  const parser = createParser();
+  const source = "typealias F = ((inout Int), _ x: (sending Int)) -> Void";
+  const root = parser.parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  for (const tuple of root.descendantsOfType("tuple_type")) {
+    assert.equal(tuple.childForFieldName("type"), null, tuple.text);
+  }
+  assert.deepEqual(
+    root
+      .descendantsOfType("tuple_type_element")
+      .map((element) => element.childForFieldName("type")?.text),
+    ["(inout Int)", "inout Int", "(sending Int)", "sending Int"],
+  );
+});
 
 test("Recovery stops before the next declaration after a malformed item", () => {
   const parser = createParser();
@@ -19,6 +38,7 @@ test("Recovery stops before the next declaration after a malformed item", () => 
     "let r = #/[\\d-a]/#",
     "let r = #/(?C#a)/#",
     "let r = /\\c/",
+    "let r = #/[\\Qabc/# // \\E]/#",
   ]) {
     const root = parser.parse(`${invalid}\nlet intact = 123\n`).rootNode;
     assert.equal(root.hasError, true, invalid);
@@ -26,6 +46,190 @@ test("Recovery stops before the next declaration after a malformed item", () => 
     assert.equal(root.lastNamedChild?.text, "let intact = 123", invalid);
     assert.equal(root.lastNamedChild?.hasError, false, invalid);
   }
+});
+
+test("A regex quantifier applies to one extended grapheme cluster in the original source", () => {
+  const parser = createParser();
+  const clusters = [
+    "e\u0301",
+    "👩🏽‍💻",
+    "🇯🇵",
+    "🇨🇦",
+    "🇩",
+    "각",
+    "ᅠ",
+    "a\u200d",
+    "🦊",
+    "\u0600b",
+    "क्ष",
+    "क\u093e",
+    "c\u{e0100}",
+  ];
+  const characters = clusters.join("");
+  const root = parser.parse(
+    `#/${characters}+[${characters}]\\Q${characters}\\E/#`,
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  const [repetition] = root.descendantsOfType("regex_repetition");
+  assert.equal(repetition.childForFieldName("operand")?.text, "c\u{e0100}");
+  assert.deepEqual(
+    root.descendantsOfType("regex_literal_character").map((n) => n.text),
+    [...clusters, ...clusters],
+  );
+  assert.deepEqual(
+    root.descendantsOfType("regex_class_character").map((n) => n.text),
+    clusters,
+  );
+});
+
+test("A quantifier before C or P does not start a callout or a named group", () => {
+  const root = createParser().parse("#/a?P(b)*?C(?C)/#").rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(root.descendantsOfType("regex_repetition").map(leaves), [
+    ["a", "?"],
+    ["(", "b", ")", "*", "?"],
+  ]);
+  assert.deepEqual(root.descendantsOfType("regex_callout").map(leaves), [
+    ["(", "?C", ")"],
+  ]);
+});
+
+test("Count whitespace includes a space's combining marks and ends at a digit", () => {
+  const root = createParser().parse("#/a{ \u03011\u200e,\u200f2}/#").rootNode;
+  assert.equal(root.hasError, false);
+  const [range] = root.descendantsOfType("regex_quant_range");
+  assert.deepEqual(leaves(range), [
+    " \u0301",
+    "1",
+    "\u200e",
+    ",",
+    "\u200f",
+    "2",
+  ]);
+});
+
+test("A mark following a control starts a new regex character even after a named capture", () => {
+  const root = createParser().parse(
+    "#/\r\n\u0301(?<x>z)\r\n\u0301(?(x)a)\n/#",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root.descendantsOfType("regex_literal_character").map((n) => n.text),
+    ["\u0301", "z", "\u0301", "a"],
+  );
+  assert.equal(
+    root.descendantsOfType("regex_reference_condition")[0].text,
+    "(x)",
+  );
+});
+
+test("Escaped slashes inside a regex quote or payload cannot close the enclosing Swift literal", () => {
+  const parser = createParser();
+  for (const { source, type, expected } of [
+    {
+      source: "#/\\Qa\\/#b\\E/#",
+      type: "regex_quoted_sequence",
+      expected: ["\\Q", "a", "\\", "/", "#", "b", "\\E"],
+    },
+    {
+      source: "#/\\Q\\\\/#",
+      type: "regex_quoted_sequence",
+      expected: ["\\Q", "\\", "\\"],
+    },
+    {
+      source: "##/\\Qx/#y\\E/##",
+      type: "regex_quoted_sequence",
+      expected: ["\\Q", "x", "/", "#", "y", "\\E"],
+    },
+    {
+      source: "##/\\Q\u0600/#y\\E/##",
+      type: "regex_quoted_sequence",
+      expected: ["\\Q", "\u0600/", "#", "y", "\\E"],
+    },
+    {
+      source: "##/[\u0600/#]/##",
+      type: "regex_class_union",
+      expected: ["\u0600/", "#"],
+    },
+    {
+      source: "#/\\Q\u0600\\/#b\\E/#",
+      type: "regex_quoted_sequence",
+      expected: ["\\Q", "\u0600\\", "/", "#", "b", "\\E"],
+    },
+    { source: "##/(?C#x/#)/##", type: "regex_callout_text", expected: ["x/"] },
+    {
+      source: "#/(?C'a\\/#b')/#",
+      type: "regex_callout_text",
+      expected: ["a\\/#b"],
+    },
+    {
+      source: "#/(?#a\\/#b)/#",
+      type: "regex_comment_content",
+      expected: ["a\\/#b"],
+    },
+    {
+      source: "#/(?x)#a\\/#b/#",
+      type: "regex_comment_content",
+      expected: ["a\\/#b"],
+    },
+    {
+      source: "#/\\N{a\\/#b}/#",
+      type: "regex_unicode_character_name",
+      expected: ["a\\/#b"],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.deepEqual(leaves(root.descendantsOfType(type)[0]), expected, source);
+  }
+});
+
+test("Joined delimiters remain part of their regex payload", () => {
+  const parser = createParser();
+  for (const [pattern, type, text] of [
+    ["\\p{a=\u0301b}", "regex_property_name", "a=\u0301b"],
+    ["\\N{U+\u0301a}", "regex_unicode_character_name", "U+\u0301a"],
+    ["\\N{a\u0600}b}", "regex_unicode_character_name", "a\u0600}b"],
+    ["(?#a)\u0301b)", "regex_comment_content", "a)\u0301b"],
+    ["(*F:a)\u0301b)", "regex_directive_argument", "a)\u0301b"],
+    ["(?C'a'\u0301b')", "regex_callout_text", "a'\u0301b"],
+    ["(*run{a,\u0301b})", "regex_callout_argument", "a,\u0301b"],
+    ["(?{{a{b}})", "regex_callout_text", "a{b"],
+  ]) {
+    const root = parser.parse(`#/${pattern}/#`).rootNode;
+    assert.equal(root.hasError, false, pattern);
+    assert.deepEqual(
+      root.descendantsOfType(type).map((node) => node.text),
+      [text],
+      pattern,
+    );
+  }
+});
+
+test("Set operators associate to the left below union and range", () => {
+  const root = createParser().parse("#/[a-bc~~d&&e--f]/#").rootNode;
+  assert.equal(root.hasError, false);
+  let set = root
+    .descendantsOfType("regex_character_class")[0]
+    .childForFieldName("body");
+  for (const [type, operator, right] of [
+    ["regex_class_subtraction", "--", "f"],
+    ["regex_class_intersection", "&&", "e"],
+    ["regex_class_symmetric_difference", "~~", "d"],
+  ]) {
+    assert.equal(set?.type, type);
+    assert.equal(set.childForFieldName("operator")?.text, operator);
+    assert.equal(set.childForFieldName("right")?.text, right);
+    set = set.childForFieldName("left");
+  }
+  assert.equal(set?.type, "regex_class_union");
+  assert.deepEqual(
+    set.namedChildren.map((node) => [node.type, node.text]),
+    [
+      ["regex_class_range", "a-b"],
+      ["regex_class_character", "c"],
+    ],
+  );
 });
 
 test("regex names, modifiers, quoted characters, comments and scalar arguments retain exact leaf boundaries", () => {
@@ -114,7 +318,7 @@ test("regex names, modifiers, quoted characters, comments and scalar arguments r
       ],
     },
     {
-      source: "#/\\g{-12}\\k<word-1>(?+12)\\01234\\c\\M-a/#",
+      source: "#/\\g{-12}\\k<word-1>(?+12)\\01234\\c\\M-a\\M-\\C-a/#",
       expected: [
         "#/",
         "\\g",
@@ -137,7 +341,12 @@ test("regex names, modifiers, quoted characters, comments and scalar arguments r
         "123",
         "4",
         "\\c",
+        "\\",
+        "M",
+        "-",
+        "a",
         "\\M-",
+        "\\C-",
         "a",
         "/#",
       ],
@@ -329,6 +538,64 @@ test("shebang and line comments stop before CR, CRLF or LF and block comments ne
   );
 });
 
+test("Swift rejects decoding failures even inside inactive code", () => {
+  using runner = createTreeSitter();
+  const library = buildParser(runner);
+  const file = join(runner.directory, "input.swift");
+  const parser = createParser();
+  for (const [before, after] of [
+    ["#!a", "b\n"],
+    ["//a", "b\n"],
+    ["/*a", "b*/"],
+    ['let x = "a', 'b"'],
+    ["let \x60a", "b\x60 = 1"],
+    ["let x = /a", "b/"],
+    ["let x = #/a", "b/#"],
+    ['#if compiler(>=99)\nlet x = "a', 'b"\n#endif\n'],
+    ["#if compiler(>=99)\n//a", "b\n#endif\n"],
+  ]) {
+    writeFileSync(
+      file,
+      Buffer.concat([
+        Buffer.from(before),
+        Buffer.from([0xff]),
+        Buffer.from(after),
+      ]),
+    );
+    const result = runner.run([
+      "parse",
+      "--encoding",
+      "utf8",
+      "--lib-path",
+      library,
+      "--lang-name",
+      "swift",
+      file,
+    ]);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /ERROR|MISSING/);
+    for (const unit of ["\uD800", "\uDC00"]) {
+      assert.equal(
+        parser.parse(`${before}${unit}${after}`).rootNode.hasError,
+        true,
+        before,
+      );
+    }
+    assert.equal(
+      parser.parse(`${before}\uFFFD${after}`).rootNode.hasError,
+      false,
+      before,
+    );
+    assert.equal(
+      parser.parse(`${before}😀${after}`, null, {
+        bufferSize: before.length + 2,
+      }).rootNode.hasError,
+      false,
+      before,
+    );
+  }
+});
+
 test("UTF-16 buffer boundaries preserve the source text of each leaf", () => {
   const parser = createParser();
   for (const [source, expected] of [
@@ -339,6 +606,8 @@ test("UTF-16 buffer boundaries preserve the source text of each leaf", () => {
     ["let r = #/\\k<a𝒜b>/#", "a𝒜b"],
     ["let r = #/\\x41\u{e0100}+/#", "1\u{e0100}"],
     ["let r = #/\\Q\\E\u{e0100}\\E/#", "E\u{e0100}"],
+    ["let r = #/(?(R\u{e0100})b)/#", "R\u{e0100}"],
+    ["let r = #/(?<R\u{1f3fc}>x)(?(R\u{1f3fc})b)/#", "R\u{1f3fc}"],
     ["let r = #/👩🏽‍💻+/#", "👩🏽‍💻"],
   ]) {
     const index = source.search(/[\ud800-\udbff]/);
@@ -370,16 +639,63 @@ test("backticks delimit identifier text and dollar names stay whole", () => {
   ]);
 });
 
+test("repeated declaration attributes and documentation labels retain source order", () => {
+  const root = createParser().parse(
+    "@abi(func f()) @_documentation() @abi(func h()) @_documentation(metadata: A, visibility: public, metadata: B, visibility: private,) func g() {}",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root
+      .descendantsOfType("attribute")
+      .map((node) => node.childForFieldName("name")?.text),
+    ["abi", "_documentation", "abi", "_documentation"],
+  );
+  assert.deepEqual(
+    root
+      .descendantsOfType("argument")
+      .map((node) => [
+        node.childForFieldName("label")?.text,
+        node.childForFieldName("value")?.text,
+      ]),
+    [
+      ["metadata", "A"],
+      ["visibility", "public"],
+      ["metadata", "B"],
+      ["visibility", "private"],
+    ],
+  );
+});
+
+test("repeated precedence group attributes retain source order", () => {
+  const root = createParser().parse(
+    "precedencegroup P { higherThan: A assignment: false higherThan: B assignment: true }",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root
+      .descendantsOfType("precedencegroup_attribute")
+      .map((node) => node.text),
+    ["higherThan: A", "assignment: false", "higherThan: B", "assignment: true"],
+  );
+});
+
 test("condition and availability versions keep each component and dot", () => {
   const root = createParser().parse(
-    "#if compiler(>=10.42)\n#endif\n#if canImport(A, _version: 1.2)\n#endif\nif #available(macOS 13.1, *) {}\n",
+    "#if compiler(>=10.42) && canImport(A, _version: 1)\n#endif\n#if canImport(A, _version: 1.2)\n#endif\nif #available(macOS 13.1, OSX 0.0.0, macOS 4294967296, *) {}\n",
   ).rootNode;
   assert.equal(root.hasError, false);
   assert.deepEqual(root.descendantsOfType("version").map(leaves), [
     ["10", ".", "42"],
+    ["1"],
     ["1", ".", "2"],
     ["13", ".", "1"],
+    ["0", ".", "0", ".", "0"],
+    ["4294967296"],
   ]);
+  assert.deepEqual(
+    root.descendantsOfType("availability_argument").map((node) => node.text),
+    ["macOS 13.1", "OSX 0.0.0", "macOS 4294967296"],
+  );
 });
 
 test("attribute arguments and conditional compilation names delimit quoted text", () => {
@@ -391,6 +707,9 @@ test("attribute arguments and conditional compilation names delimit quoted text"
     "@export(`interface`) import Foundation",
     "@backDeployed(`before`: macOS 13.0) func f() {}",
     "@inline(`always`) func f() {}",
+    "@`abi`(func old()) func f() {}",
+    "@_documentation(`visibility`: `private`, `metadata`: Docs) func f() {}",
+    '@_originallyDefinedIn(`module`: "Old", `macOS` 11) func f() {}',
     "typealias F = @convention(`c`) () -> Void",
     "#if `compiler`(>=5.9)\n#endif",
     "#if `os`(macOS)\n#endif",
@@ -413,6 +732,12 @@ test("attribute arguments and conditional compilation names delimit quoted text"
       "interface",
       "before",
       "always",
+      "abi",
+      "visibility",
+      "private",
+      "metadata",
+      "module",
+      "macOS",
       "c",
       "compiler",
       "os",

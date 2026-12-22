@@ -54,11 +54,112 @@ restored_extended_regex_consumes_the_entire_closing_delimiter(void) {
   );
 }
 
+static void bare_regex_preserves_operator_spacing_at_the_state_limit(void) {
+  Scanner scanner = {0}, restored = {0};
+  char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  while (scanner.bytes < sizeof(bytes) - 1) {
+    assert(push(&scanner, STRING, 0));
+    scanner.stack[scanner.depth - 1].suspended = true;
+  }
+  Input input = {
+    .source = "/a*/+ b",
+    .lexer = {
+      .lookahead = '/',
+      .advance = mock_advance,
+      .mark_end = mock_mark_end,
+      .eof = mock_eof
+    }
+  };
+  const bool opening[TOKEN_COUNT] = {
+    [REGEX_OPEN] = true,
+    [CONTINUATION] = true
+  };
+  assert(
+    tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, opening)
+  );
+  assert(input.lexer.result_symbol == REGEX_OPEN && input.end == 1);
+  unsigned length =
+    tree_sitter_swift_external_scanner_serialize(&scanner, bytes);
+  assert(length == sizeof(bytes));
+  tree_sitter_swift_external_scanner_deserialize(&restored, bytes, length);
+  input.offset = 3;
+  input.lexer.lookahead = input.source[input.offset];
+  const bool closing[TOKEN_COUNT] = {[REGEX_CLOSE] = true};
+  assert(
+    tree_sitter_swift_external_scanner_scan(&restored, &input.lexer, closing)
+  );
+  assert(input.lexer.result_symbol == REGEX_CLOSE && input.end == 4);
+  assert(restored.trivia == AFTER_SPACE);
+  assert(
+    tree_sitter_swift_external_scanner_serialize(&restored, bytes) ==
+    sizeof(bytes)
+  );
+}
+
+static void capture_names_round_trip_at_the_shared_byte_limit(void) {
+  Scanner scanner = {0}, restored = {0};
+  char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  assert(push(&scanner, REGEX, 0));
+  assert(push(&scanner, GROUP, 0));
+  char source[TREE_SITTER_SERIALIZATION_BUFFER_SIZE] = "x>";
+  Input input = {
+    .source = source,
+    .lexer = {
+      .lookahead = 'x',
+      .advance = mock_advance,
+      .mark_end = mock_mark_end,
+      .eof = mock_eof
+    }
+  };
+  assert(scan_capture_name(&scanner, &input.lexer));
+  const unsigned length = sizeof(bytes) - scanner.bytes - 1;
+  memset(source, 'x', length);
+  source[length] = '>';
+  input.offset = 0;
+  input.lexer.lookahead = 'x';
+  assert(scan_capture_name(&scanner, &input.lexer));
+  assert(input.end == length && scanner.bytes == sizeof(bytes));
+  assert(
+    tree_sitter_swift_external_scanner_serialize(&scanner, bytes) ==
+    sizeof(bytes)
+  );
+  tree_sitter_swift_external_scanner_deserialize(
+    &restored,
+    bytes,
+    sizeof(bytes) - 1
+  );
+  assert(!restored.depth && !restored.capture_bytes);
+  tree_sitter_swift_external_scanner_deserialize(
+    &restored,
+    bytes,
+    sizeof(bytes)
+  );
+  assert(restored.bytes == sizeof(bytes));
+  input.offset = 0;
+  input.lexer.lookahead = 'x';
+  assert(scan_capture_name(&restored, &input.lexer));
+  assert(restored.captures[0] == CAPTURE_NAMES);
+  source[length] = ')';
+  input.offset = 0;
+  input.lexer.lookahead = 'x';
+  assert(condition_open(&restored, &input.lexer) == REGEX_NAMED_CONDITION_OPEN);
+  assert(push(&restored, GROUP, 0));
+  assert(restored.captures[0] == PARTIAL_CAPTURE_NAMES);
+  source[1] = ')';
+  input.offset = 0;
+  input.lexer.lookahead = 'x';
+  assert(condition_open(&restored, &input.lexer) == REGEX_NAMED_CONDITION_OPEN);
+  pop(&restored);
+  pop(&restored);
+  pop(&restored);
+  assert(!restored.bytes && !restored.capture_bytes);
+}
+
 static void full_state_round_trips_without_splitting_a_frame(void) {
   Scanner scanner = {0}, restored = {0};
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   assert(push(&scanner, MULTILINE_REGEX, UINT32_MAX));
-  scanner.stack[0].indent_only = true;
+  scanner.stack[0].explicit_capture = true;
   scanner.stack[0].no_interpolation_end = true;
   while (scanner.bytes < sizeof(bytes)) assert(push(&scanner, GROUP, 0));
   unsigned depth = scanner.depth;
@@ -82,7 +183,7 @@ static void full_state_round_trips_without_splitting_a_frame(void) {
   tree_sitter_swift_external_scanner_deserialize(&restored, bytes, length);
   assert(restored.bytes == length && restored.depth == depth);
   assert(restored.stack[0].hashes == UINT32_MAX);
-  assert(restored.stack[0].extended && restored.stack[0].indent_only);
+  assert(restored.stack[0].extended && restored.stack[0].explicit_capture);
   assert(restored.stack[0].no_interpolation_end);
   while (restored.depth > 1) pop(&restored);
   assert(restored.bytes == frame_size(MULTILINE_REGEX, UINT32_MAX));
@@ -90,8 +191,8 @@ static void full_state_round_trips_without_splitting_a_frame(void) {
   assert(restored.bytes == 0);
 }
 
-static void a_location_setting_shares_the_literal_stack_budget(void) {
-  Scanner scanner = {0}, restored = {0};
+static void a_location_setting_needs_no_saved_state(void) {
+  Scanner scanner = {0};
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   Input input = {
     .source = ")\n",
@@ -106,19 +207,44 @@ static void a_location_setting_shares_the_literal_stack_budget(void) {
   assert(
     tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid)
   );
-  assert(scanner.location && scanner.bytes == 1);
-  for (unsigned i = 1; i < sizeof(bytes); ++i)
-    assert(push(&scanner, STRING, 0));
-  assert(!push(&scanner, STRING, 0));
+  assert(input.lexer.result_symbol == LOCATION_CLOSE && input.end == 1);
+  assert(tree_sitter_swift_external_scanner_serialize(&scanner, bytes) == 0);
+}
+
+static void unchecked_calls_round_trip_until_the_directive_ends(void) {
+  Scanner scanner = {0}, restored = {0};
+  char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  Input input = {
+    .source =
+      "swift(>=7) && foo(A) || A && B && C && D && E && compiler(<6) && bar(B)\n",
+    .lexer = {
+      .lookahead = 's',
+      .advance = mock_advance,
+      .mark_end = mock_mark_end,
+      .eof = mock_eof
+    }
+  };
+  assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+  assert(scanner.unchecked_bytes == 2);
+  assert(scanner.unchecked[0] == 2 && scanner.unchecked[1] == 1);
+  scanner.operand = 8;
+  unsigned last =
+    (sizeof(bytes) - scanner.bytes + scanner.unchecked_bytes) * 8 - 1;
+  assert(mark_unchecked(&scanner, last));
+  assert(!mark_unchecked(&scanner, last + 1));
   unsigned length =
     tree_sitter_swift_external_scanner_serialize(&scanner, bytes);
   assert(length == sizeof(bytes));
   tree_sitter_swift_external_scanner_deserialize(&restored, bytes, length);
+  assert(restored.bytes == length && restored.operand == 8);
+  assert(restored.unchecked_bytes == scanner.unchecked_bytes);
   assert(
-    restored.location &&
-    restored.bytes == length &&
-    restored.depth == length - 1
+    !memcmp(restored.unchecked, scanner.unchecked, scanner.unchecked_bytes)
   );
+  assert(directive_end(&restored, &input.lexer, DIRECTIVE_END));
+  assert(!restored.unchecked_bytes && !restored.operand && restored.bytes == 3);
+  tree_sitter_swift_external_scanner_deserialize(&restored, bytes, length - 1);
+  assert(!restored.bytes && !restored.levels);
 }
 
 static void
@@ -314,11 +440,14 @@ static void block_comment_lookahead_keeps_the_next_operator_separated(void) {
 int main(void) {
   block_comment_lookahead_keeps_the_next_operator_separated();
   string_lookahead_stops_before_braces_and_interpolation();
-  a_location_setting_shares_the_literal_stack_budget();
+  a_location_setting_needs_no_saved_state();
   a_word_is_read_past_the_character_that_ends_it();
   invalid_snapshots_cannot_create_orphan_groups_or_exceed_capacity();
   nested_branches_restore_the_outer_match_and_share_the_byte_limit();
+  unchecked_calls_round_trip_until_the_directive_ends();
   restored_extended_regex_consumes_the_entire_closing_delimiter();
+  bare_regex_preserves_operator_spacing_at_the_state_limit();
+  capture_names_round_trip_at_the_shared_byte_limit();
   full_state_round_trips_without_splitting_a_frame();
   a_line_break_keeps_its_trivia_within_the_recorded_indentation();
   trivia_after_comments_and_slash_lookahead_round_trips();

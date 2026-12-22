@@ -347,6 +347,32 @@ var value = f { get }
           (identifier))))))
 
 ==================
+An initialized property retains get before init in its accessor block
+==================
+struct S { var a: Int = 1 { get { 1 } init {} } }
+---
+
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier)))
+          value: (integer_literal
+            (decimal_digits)))
+        body: (accessor_block
+          (accessor_declaration
+            (code_block
+              (integer_literal
+                (decimal_digits))))
+          (accessor_declaration
+            (code_block)))))))
+
+==================
 A bare getter requires an explicit property type
 :error
 ==================
@@ -1292,6 +1318,53 @@ Package cannot be a declaration attribute with arguments
 
 
 ==================
+Declaration attributes retain an ABI signature, documentation labels and platform versions
+==================
+@abi(func old())
+@_documentation(visibility: private, metadata: Docs)
+@_originallyDefinedIn(module: "Old", macOS 10.15)
+func current() {}
+---
+
+(source_file
+  (function_declaration
+    (attribute
+      name: (type_identifier
+        name: (identifier))
+      (attribute_arguments
+        (function_declaration
+          name: (identifier)
+          parameters: (parameter_clause))))
+    (attribute
+      name: (type_identifier
+        name: (identifier))
+      (attribute_arguments
+        (argument
+          label: (identifier)
+          value: (identifier))
+        (argument
+          label: (identifier)
+          value: (identifier))))
+    (attribute
+      name: (type_identifier
+        name: (identifier))
+      (attribute_arguments
+        (argument
+          label: (identifier)
+          value: (string_literal
+            (string_open)
+            (string_content)
+            (string_close)))
+        (availability_argument
+          (identifier)
+          (version
+            (decimal_digits)
+            (decimal_digits)))))
+    name: (identifier)
+    parameters: (parameter_clause)
+    body: (code_block)))
+
+==================
 A built-in declaration attribute cannot be specialized
 :error
 ==================
@@ -1833,10 +1906,10 @@ struct S {
         name: (identifier)))))
 
 ==================
-An inheritance clause keeps its class requirement and nonisolated conformances
+Inheritance distinguishes isolated type names from modifiers before attributes
 ==================
-protocol P<A, B>: class, C {}
-struct S: @unchecked nonisolated A & B {}
+protocol P<A, B>: class, isolated C {}
+struct S: isolated, isolated @unchecked nonisolated A & B {}
 ---
 
 (source_file
@@ -1848,22 +1921,26 @@ struct S: @unchecked nonisolated A & B {}
       (generic_parameter
         name: (identifier)))
     (inheritance_clause
-      (type_identifier
-        name: (identifier)))
+      (attributed_type
+        (type_identifier
+          name: (identifier))))
     body: (member_block))
   (struct_declaration
     name: (identifier)
     (inheritance_clause
+      (type_identifier
+        name: (identifier))
       (attributed_type
-        (attribute
-          name: (type_identifier
-            name: (identifier)))
         (attributed_type
-          (composition_type
-            (type_identifier
-              name: (identifier))
-            (type_identifier
-              name: (identifier))))))
+          (attribute
+            name: (type_identifier
+              name: (identifier)))
+          (attributed_type
+            (composition_type
+              (type_identifier
+                name: (identifier))
+              (type_identifier
+                name: (identifier)))))))
     body: (member_block)))
 
 ==================
@@ -1891,6 +1968,67 @@ func f(a: inout sending @A B) -> sending C {}
       type: (attributed_type
         (type_identifier
           name: (identifier))))
+    body: (code_block)))
+
+==================
+Isolation can precede inout on an actor and on an async function parameter
+==================
+func hop(_ x: isolated inout A, _ work: nonisolated(nonsending) inout () async -> Void) {}
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause
+      (parameter
+        local_name: (identifier)
+        (type_annotation
+          type: (attributed_type
+            (type_identifier
+              name: (identifier)))))
+      (parameter
+        local_name: (identifier)
+        (type_annotation
+          type: (attributed_type
+            (attributed_type
+              (function_type
+                parameters: (tuple_type)
+                (function_effects)
+                result: (type_identifier
+                  name: (identifier))))))))
+    body: (code_block)))
+
+==================
+Parentheses retain the modified parameter type inside a single tuple element
+==================
+func f(_ x: (inout Int), _ action: ((borrowing Int)) -> Void) {}
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause
+      (parameter
+        local_name: (identifier)
+        (type_annotation
+          type: (tuple_type
+            (tuple_type_element
+              type: (attributed_type
+                (type_identifier
+                  name: (identifier)))))))
+      (parameter
+        local_name: (identifier)
+        (type_annotation
+          type: (function_type
+            parameters: (tuple_type
+              (tuple_type_element
+                type: (tuple_type
+                  (tuple_type_element
+                    type: (attributed_type
+                      (type_identifier
+                        name: (identifier)))))))
+            result: (type_identifier
+              name: (identifier))))))
     body: (code_block)))
 
 ==================

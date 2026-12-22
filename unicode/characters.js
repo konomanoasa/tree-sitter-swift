@@ -1,17 +1,12 @@
 import data from "./properties.json" with { type: "json" };
-import { characterRanges } from "./ranges.js";
 
 export const unicodeVersion = data.version;
-export const combiningMarks = data.properties.Mark;
+export const canonicalMappings = data.canonicalMappings;
+export const graphemeRanges = Object.entries(data.properties).filter(
+  ([key]) =>
+    key.startsWith("Grapheme_Cluster_Break_") || key.startsWith("InCB_"),
+);
 export const pictographs = data.properties.Extended_Pictographic;
-export const regexExtensions = [
-  [0x1160, 0x11ff],
-  [0x200c, 0x200c],
-  [0xd7b0, 0xd7fb],
-  [0x1f3fb, 0x1f3ff],
-  [0xe0020, 0xe007f],
-];
-export const regexCharacterTail = `[${characterRanges([...combiningMarks, ...regexExtensions])}]|\\u200d[${characterRanges(pictographs)}]?`;
 export const identifierHeads = [
   [0x41, 0x5a],
   [0x5f, 0x5f],
@@ -66,13 +61,4 @@ export const whiteSpace = data.properties.White_Space;
 export const patternWhiteSpace = data.properties.Pattern_White_Space;
 
 export const alphabetic = data.properties.Alphabetic;
-export const nameNumbers = data.properties.Number;
-const letters = characterRanges(alphabetic);
-const suffixes = characterRanges([...combiningMarks, ...nameNumbers]);
-export const regexReferenceName = `[_[[${letters}]--[${suffixes}]]][_${letters}${suffixes}]*`;
-export const regexQuotedCharacter = new RegExp(
-  String.raw`\\[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e${characterRanges(
-    whiteSpace,
-  )}]`,
-  "u",
-);
+export const regexNumbers = data.properties.Numeric_Type;

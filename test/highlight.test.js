@@ -7,10 +7,11 @@ import Parser from "tree-sitter";
 import { createTreeSitter, root } from "../scripts/tree-sitter.js";
 import { createParser } from "./support/parser.js";
 
+const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
+
 function highlight(source) {
   const tree = createParser().parse(source);
   assert.equal(tree.rootNode.hasError, false);
-  const query = new Parser.Query(language, language.HIGHLIGHTS_QUERY);
   const captures = query.captures(tree.rootNode);
   for (const { node } of captures) assert.equal(node.childCount, 0, node.type);
   return captures;
@@ -341,6 +342,34 @@ test("Loop delimiters, jumps and the closure separator have distinct roles", () 
   );
 });
 
+test("Pack expansion, ownership operators, loops and calls distinguish contextual keywords", () => {
+  const captures = finalCaptures(`let a = copy x
+let b = consume y
+let c = (repeat each xs)
+typealias Tuple = (repeat each T)
+repeat {} while ok
+copy(x)
+consume(y)
+each(z)`);
+  assert.deepEqual(
+    captures.filter(([text]) =>
+      ["copy", "consume", "repeat", "each"].includes(text),
+    ),
+    [
+      ["copy", "keyword.operator"],
+      ["consume", "keyword.operator"],
+      ["repeat", "keyword.modifier"],
+      ["each", "keyword.modifier"],
+      ["repeat", "keyword.modifier"],
+      ["each", "keyword.modifier"],
+      ["repeat", "keyword.repeat"],
+      ["copy", "function.call"],
+      ["consume", "function.call"],
+      ["each", "function.call"],
+    ],
+  );
+});
+
 test("Property names in every type body use the member capture in conditional branches", () => {
   for (const kind of [
     "struct",
@@ -362,6 +391,40 @@ var value: Int ${body}
       kind,
     );
   }
+});
+
+test("Parameter modifiers distinguish isolated as a type name from isolated before inout", () => {
+  const source =
+    "func f(x: inout isolated, y: isolated inout A, z: nonisolated(nonsending) borrowing () async -> Void) {}";
+  const captures = highlight(source);
+  assert.deepEqual(
+    captures
+      .filter(({ name }) => name === "keyword.modifier")
+      .map(({ node }) => node.text),
+    ["inout", "isolated", "inout", "nonisolated", "nonsending", "borrowing"],
+  );
+  const start = source.indexOf("isolated");
+  assert.equal(
+    captures.findLast(({ node }) => node.startIndex === start)?.name,
+    "type",
+  );
+});
+
+test("Inheritance highlights isolated as a type name or a modifier", () => {
+  const captures = finalCaptures(
+    "struct S: isolated, isolated nonisolated P {}",
+  );
+  assert.deepEqual(
+    captures.filter(([text]) =>
+      ["isolated", "nonisolated", "P"].includes(text),
+    ),
+    [
+      ["isolated", "type"],
+      ["isolated", "keyword.modifier"],
+      ["nonisolated", "keyword.modifier"],
+      ["P", "type"],
+    ],
+  );
 });
 
 test("Sending distinguishes attribute names, type modifiers and argument values", () => {
@@ -495,6 +558,39 @@ if #available(iOS 13.1, *) {}
   );
 });
 
+test("Source locations have labels and availability conditions have a wildcard operator", () => {
+  const captures = finalCaptures(`#sourceLocation(file: "x", line: 1)
+if #available(iOS 13, *) {}
+#sourceLocation()
+let file = line`);
+  assert.deepEqual(
+    captures.filter(([text]) => ["file", "line", "*"].includes(text)),
+    [
+      ["file", "label"],
+      ["line", "label"],
+      ["*", "operator"],
+      ["file", "variable"],
+      ["line", "variable"],
+    ],
+  );
+});
+
+test("Placeholders and ignored regex spaces stay uncolored while digit separators are numeric", () => {
+  const source = `func f(_ x: T) {}
+let _: _ = 1_2
+_ = f(_: 3)
+let r = #/(?x) a/#`;
+  assert.deepEqual(
+    highlight(source)
+      .filter(
+        ({ node }) =>
+          node.text === "_" || node.type === "regex_verbose_whitespace",
+      )
+      .map(({ node, name }) => [node.startIndex, name]),
+    [[source.indexOf("1_2") + 1, "number"]],
+  );
+});
+
 test("Number captures distinguish a fractional point from a member dot", () => {
   const roles = new Map();
   for (const { node, name } of highlight(
@@ -578,6 +674,92 @@ let e = \.f?.g!`)
   );
 });
 
+test("Metatype suffixes differ from identically spelled member names", () => {
+  const captures = finalCaptures(`typealias M = P.Protocol
+typealias N = T.Type
+let x = obj.Type
+let y = obj.Protocol`);
+  assert.deepEqual(
+    captures.filter(([text]) => ["Type", "Protocol"].includes(text)),
+    [
+      ["Protocol", "type.builtin"],
+      ["Type", "type.builtin"],
+      ["Type", "variable.member"],
+      ["Protocol", "variable.member"],
+    ],
+  );
+});
+
+test("Type constraints, integer arguments and optional markers use operator captures", () => {
+  for (const { source, expected } of [
+    { source: "typealias A = P & ~Q", expected: ["=", "&", "~"] },
+    {
+      source: "extension A where T == B<-1>, V == -2 {}",
+      expected: ["==", "-", "==", "-"],
+    },
+    { source: "typealias X = [-4 of Int]", expected: ["=", "-"] },
+    { source: "let z = [N of -1]", expected: ["=", "-"] },
+    { source: "struct S { init?(_ x: T!) {} }", expected: ["?", "!"] },
+    { source: "struct S { init!(_ x: T?) {} }", expected: ["!", "?"] },
+    { source: "if case let v? = x {}", expected: ["?", "="] },
+  ]) {
+    assert.deepEqual(
+      finalCaptures(source)
+        .filter(([, name]) => name === "operator")
+        .map(([text]) => text),
+      expected,
+      source,
+    );
+  }
+});
+
+test("Swift introducers, attribute tokens and variadic markers have special punctuation captures", () => {
+  const captures = finalCaptures(String.raw`@A... func f(_ xs: Int...) {}
+let k = \T.x
+#run()
+@attached(member, @ # \ (@ # \)) macro M()`);
+  assert.deepEqual(
+    captures
+      .filter(([, name]) => name === "punctuation.special")
+      .map(([text]) => text),
+    ["@", "...", "...", "\\", "#", "@", "@", "#", "\\", "@", "#", "\\"],
+  );
+});
+
+test("Precedence attributes and associativity values differ from ordinary identifiers", () => {
+  const captures =
+    finalCaptures(`precedencegroup P { assignment: true higherThan: A lowerThan: B associativity: left }
+precedencegroup Q { associativity: right }
+precedencegroup R { associativity: none }
+let left = assignment`);
+  assert.deepEqual(
+    captures.filter(([text]) =>
+      [
+        "assignment",
+        "higherThan",
+        "lowerThan",
+        "associativity",
+        "left",
+        "right",
+        "none",
+      ].includes(text),
+    ),
+    [
+      ["assignment", "keyword"],
+      ["higherThan", "keyword"],
+      ["lowerThan", "keyword"],
+      ["associativity", "keyword"],
+      ["left", "constant.builtin"],
+      ["associativity", "keyword"],
+      ["right", "constant.builtin"],
+      ["associativity", "keyword"],
+      ["none", "constant.builtin"],
+      ["left", "variable"],
+      ["assignment", "variable"],
+    ],
+  );
+});
+
 test("Statement and pattern labels use the label capture at every reference", () => {
   assert.deepEqual(
     finalCaptures(`a: for b in c { if b { break a }; continue a }
@@ -642,6 +824,154 @@ var b: C { get { d } set(e) { e } }`).filter(([text]) =>
   );
 });
 
+test("Regex literals, operators, numeric escapes and property values have leaf captures", () => {
+  const captures = finalCaptures(
+    "#/.[^a-中\\b]-\\b\\x41\\u{42 43}\\p{^L}[:^^L:][:sc=Latin:]\\g<n>/#",
+  );
+  assert.deepEqual(captures.slice(1, -1), [
+    [".", "character.special"],
+    ["[", "punctuation.bracket"],
+    ["^", "operator"],
+    ["a", "string.regexp"],
+    ["-", "operator"],
+    ["中", "string.regexp"],
+    ["\\b", "string.escape"],
+    ["]", "punctuation.bracket"],
+    ["-", "string.regexp"],
+    ["\\b", "operator"],
+    ["\\x", "string.escape"],
+    ["41", "string.escape"],
+    ["\\u", "string.escape"],
+    ["{", "punctuation.bracket"],
+    ["42", "string.escape"],
+    ["43", "string.escape"],
+    ["}", "punctuation.bracket"],
+    ["\\p", "character.special"],
+    ["{", "punctuation.bracket"],
+    ["^L", "character.special"],
+    ["}", "punctuation.bracket"],
+    ["[", "punctuation.bracket"],
+    [":", "punctuation.delimiter"],
+    ["^", "operator"],
+    ["^L", "character.special"],
+    [":", "punctuation.delimiter"],
+    ["]", "punctuation.bracket"],
+    ["[", "punctuation.bracket"],
+    [":", "punctuation.delimiter"],
+    ["sc", "character.special"],
+    ["=", "punctuation.delimiter"],
+    ["Latin", "character.special"],
+    [":", "punctuation.delimiter"],
+    ["]", "punctuation.bracket"],
+    ["\\g", "punctuation.special"],
+    ["<", "punctuation.bracket"],
+    ["n", "label"],
+    [">", "punctuation.bracket"],
+  ]);
+});
+
+test("A flag value, a callout tag and a subpattern number keep their own role", () => {
+  const captures = finalCaptures("#/(?y{w})(*run[tag]{123})(?&n)(?+1)/#");
+  assert.deepEqual(
+    captures.filter(([text]) => /[a-z0-9&+]/.test(text)),
+    [
+      ["y", "keyword.modifier"],
+      ["w", "keyword.modifier"],
+      ["run", "label"],
+      ["tag", "label"],
+      ["123", "string"],
+      ["&", "operator"],
+      ["n", "label"],
+      ["+", "operator"],
+      ["1", "string.special.symbol"],
+    ],
+  );
+});
+
+test("Regex option assignments differ from comparisons in version conditions", () => {
+  const captures = finalCaptures(
+    "#/(*UTF)(*LIMIT_MATCH=42)(?(DEFINE)a)(?R)(?(VERSION=1.0)b)/#",
+  );
+  assert.deepEqual(
+    captures.filter(
+      ([text]) => !["#/", "/#", "(", ")", "?", "*", "a", "b"].includes(text),
+    ),
+    [
+      ["UTF", "keyword.modifier"],
+      ["LIMIT_MATCH", "keyword.modifier"],
+      ["=", "punctuation.delimiter"],
+      ["42", "number"],
+      ["DEFINE", "keyword"],
+      ["R", "keyword"],
+      ["VERSION", "keyword"],
+      ["=", "operator"],
+      ["1", "number"],
+      [".", "punctuation.delimiter"],
+      ["0", "number"],
+    ],
+  );
+});
+
+test("Regex callout delimiters, text, arguments and direction have distinct roles", () => {
+  for (const open of ["'", '"', "`", "^", "%", "#", "$", "{"]) {
+    const close = open === "{" ? "}" : open;
+    const captures = finalCaptures(`#/(?C${open}text${close})/#`);
+    assert.deepEqual(
+      captures.filter(([text]) => [open, "text", close].includes(text)),
+      [
+        [open, "punctuation.bracket"],
+        ["text", "string"],
+        [close, "punctuation.bracket"],
+      ],
+    );
+  }
+  assert.deepEqual(
+    finalCaptures(
+      "#/(?{one}<)(?{two}>)(?{three}X)(*run{123,arg})(*MARK:end)/#",
+    ).filter(([, name]) => name === "operator" || name === "string"),
+    [
+      ["one", "string"],
+      ["<", "operator"],
+      ["two", "string"],
+      [">", "operator"],
+      ["three", "string"],
+      ["X", "operator"],
+      ["123", "string"],
+      ["arg", "string"],
+      ["end", "string"],
+    ],
+  );
+});
+
+test("Only a complete condition keyword is highlighted as a keyword", () => {
+  assert.deepEqual(
+    finalCaptures("#/(?<Ŕ>a)(?(R)b)(?(R\u0301)c)(?(R\u0e33)d)\\K/#").filter(
+      ([text]) => text.startsWith("R") || text === "\\K",
+    ),
+    [
+      ["R", "keyword"],
+      ["R\u0301", "label"],
+      ["R\u0e33", "string.regexp"],
+      ["\\K", "operator"],
+    ],
+  );
+});
+
+test("A bare condition highlights a prior capture as a label and an unknown name as regex text", () => {
+  assert.deepEqual(
+    finalCaptures("#/(?<x>a)(?(x+1)b)(?(y)c)/#").filter(([text]) =>
+      ["x", "y", "+", "1"].includes(text),
+    ),
+    [
+      ["x", "label"],
+      ["x", "label"],
+      ["+", "operator"],
+      ["1", "number"],
+      ["y", "string.regexp"],
+    ],
+  );
+});
+
 test("Regex introducers, separators and condition operators have separate captures", () => {
   assert.deepEqual(
     finalCaptures(
@@ -652,8 +982,10 @@ test("Regex introducers, separators and condition operators have separate captur
       ["<", "punctuation.bracket"],
       [">", "punctuation.bracket"],
       ["?", "punctuation.special"],
-      ["&", "punctuation.special"],
+      ["R", "keyword"],
+      ["&", "operator"],
       ["?", "punctuation.special"],
+      ["VERSION", "keyword"],
       [">=", "operator"],
       ["1", "number"],
       [".", "punctuation.delimiter"],
@@ -665,13 +997,13 @@ test("Regex introducers, separators and condition operators have separate captur
       ["}", "punctuation.bracket"],
       ["*", "punctuation.special"],
       ["*", "punctuation.special"],
-      ["MARK", "punctuation.special"],
+      ["MARK", "keyword"],
       [":", "punctuation.delimiter"],
       ["?", "punctuation.special"],
       ["~", "punctuation.special"],
       ["?", "punctuation.special"],
       ["~", "punctuation.special"],
-      ["|", "punctuation.delimiter"],
+      ["|", "punctuation.special"],
       ["|", "punctuation.delimiter"],
       ["*", "punctuation.special"],
       ["pla", "keyword"],

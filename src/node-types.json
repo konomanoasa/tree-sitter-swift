@@ -772,11 +772,27 @@
           "named": true
         },
         {
+          "type": "availability_argument",
+          "named": true
+        },
+        {
+          "type": "constant_declaration",
+          "named": true
+        },
+        {
           "type": "floating_point_literal",
           "named": true
         },
         {
+          "type": "function_declaration",
+          "named": true
+        },
+        {
           "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "initializer_declaration",
           "named": true
         },
         {
@@ -797,6 +813,14 @@
         },
         {
           "type": "string_literal",
+          "named": true
+        },
+        {
+          "type": "subscript_declaration",
+          "named": true
+        },
+        {
+          "type": "variable_declaration",
           "named": true
         },
         {
@@ -8096,6 +8120,10 @@
             "named": true
           },
           {
+            "type": "version",
+            "named": true
+          },
+          {
             "type": "wildcard_expression",
             "named": true
           }
@@ -8643,6 +8671,10 @@
         },
         {
           "type": "optional_type",
+          "named": true
+        },
+        {
+          "type": "qualified_type",
           "named": true
         },
         {
@@ -11256,7 +11288,7 @@
         "required": false,
         "types": [
           {
-            "type": "regex_sequence",
+            "type": "regex_concatenation",
             "named": true
           }
         ]
@@ -11266,7 +11298,7 @@
         "required": false,
         "types": [
           {
-            "type": "regex_pattern",
+            "type": "regex_alternation",
             "named": true
           }
         ]
@@ -11276,8 +11308,8 @@
         "required": true,
         "types": [
           {
-            "type": "regex_group_close",
-            "named": true
+            "type": ")",
+            "named": false
           }
         ]
       },
@@ -11286,7 +11318,7 @@
         "required": false,
         "types": [
           {
-            "type": "regex_sequence",
+            "type": "regex_concatenation",
             "named": true
           }
         ]
@@ -11296,11 +11328,21 @@
         "required": true,
         "types": [
           {
-            "type": "regex_group_open",
-            "named": true
+            "type": "(",
+            "named": false
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -11312,7 +11354,113 @@
       "required": false,
       "types": [
         {
-          "type": "regex_sequence",
+          "type": "regex_concatenation",
+          "named": true
+        },
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_atomic_group",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": ">",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_atomic_script_run_group",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
           "named": true
         }
       ]
@@ -11331,12 +11479,12 @@
             "named": false
           },
           {
-            "type": ">",
+            "type": ")",
             "named": false
           },
           {
-            "type": "regex_group_close",
-            "named": true
+            "type": ">",
+            "named": false
           },
           {
             "type": "}",
@@ -11349,7 +11497,17 @@
         "required": false,
         "types": [
           {
-            "type": "regex_reference_number",
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "level": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_recursion_level",
             "named": true
           }
         ]
@@ -11359,7 +11517,7 @@
         "required": false,
         "types": [
           {
-            "type": "regex_reference_name",
+            "type": "regex_group_name",
             "named": true
           }
         ]
@@ -11373,12 +11531,12 @@
             "named": false
           },
           {
-            "type": "<",
+            "type": "(",
             "named": false
           },
           {
-            "type": "regex_group_open",
-            "named": true
+            "type": "<",
+            "named": false
           },
           {
             "type": "{",
@@ -11386,13 +11544,161 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "regex_backtracking_directive",
+    "named": true,
+    "fields": {
+      "argument": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_directive_argument",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_directive_name",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "regex_balancing_group",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_group_name",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "subtract": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_group_name",
+            "named": true
+          }
+        ]
+      }
     },
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": false,
       "types": [
         {
-          "type": "regex_recursion_level",
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_branch_reset_group",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
           "named": true
         }
       ]
@@ -11407,8 +11713,8 @@
         "required": true,
         "types": [
           {
-            "type": "regex_group_close",
-            "named": true
+            "type": ")",
+            "named": false
           }
         ]
       },
@@ -11417,7 +11723,17 @@
         "required": false,
         "types": [
           {
-            "type": "regex_reference_name",
+            "type": "regex_callout_name",
+            "named": true
+          }
+        ]
+      },
+      "number": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
             "named": true
           }
         ]
@@ -11427,8 +11743,8 @@
         "required": true,
         "types": [
           {
-            "type": "regex_group_open",
-            "named": true
+            "type": "(",
+            "named": false
           }
         ]
       }
@@ -11442,7 +11758,7 @@
           "named": true
         },
         {
-          "type": "regex_callout_contents",
+          "type": "regex_callout_block",
           "named": true
         },
         {
@@ -11452,18 +11768,9 @@
         {
           "type": "regex_callout_tag",
           "named": true
-        },
-        {
-          "type": "regex_count",
-          "named": true
         }
       ]
     }
-  },
-  {
-    "type": "regex_callout_argument",
-    "named": true,
-    "fields": {}
   },
   {
     "type": "regex_callout_arguments",
@@ -11502,7 +11809,7 @@
     }
   },
   {
-    "type": "regex_callout_contents",
+    "type": "regex_callout_block",
     "named": true,
     "fields": {
       "closing": {
@@ -11531,7 +11838,7 @@
       "required": true,
       "types": [
         {
-          "type": "regex_callout_contents",
+          "type": "regex_callout_block",
           "named": true
         },
         {
@@ -11544,7 +11851,84 @@
   {
     "type": "regex_callout_string",
     "named": true,
-    "fields": {},
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "\"",
+            "named": false
+          },
+          {
+            "type": "#",
+            "named": false
+          },
+          {
+            "type": "$",
+            "named": false
+          },
+          {
+            "type": "%",
+            "named": false
+          },
+          {
+            "type": "'",
+            "named": false
+          },
+          {
+            "type": "^",
+            "named": false
+          },
+          {
+            "type": "`",
+            "named": false
+          },
+          {
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "\"",
+            "named": false
+          },
+          {
+            "type": "#",
+            "named": false
+          },
+          {
+            "type": "$",
+            "named": false
+          },
+          {
+            "type": "%",
+            "named": false
+          },
+          {
+            "type": "'",
+            "named": false
+          },
+          {
+            "type": "^",
+            "named": false
+          },
+          {
+            "type": "`",
+            "named": false
+          },
+          {
+            "type": "{",
+            "named": false
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": false,
       "required": false,
@@ -11575,7 +11959,7 @@
         "required": true,
         "types": [
           {
-            "type": "regex_reference_name",
+            "type": "regex_callout_tag_name",
             "named": true
           }
         ]
@@ -11593,19 +11977,137 @@
     }
   },
   {
-    "type": "regex_callout_text",
+    "type": "regex_capturing_group",
     "named": true,
-    "fields": {}
-  },
-  {
-    "type": "regex_character",
-    "named": true,
-    "fields": {}
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "regex_character_class",
     "named": true,
     "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_backspace_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_class",
+            "named": true
+          },
+          {
+            "type": "regex_character_class_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_class_character",
+            "named": true
+          },
+          {
+            "type": "regex_class_intersection",
+            "named": true
+          },
+          {
+            "type": "regex_class_range",
+            "named": true
+          },
+          {
+            "type": "regex_class_subtraction",
+            "named": true
+          },
+          {
+            "type": "regex_class_symmetric_difference",
+            "named": true
+          },
+          {
+            "type": "regex_class_union",
+            "named": true
+          },
+          {
+            "type": "regex_control_escape",
+            "named": true
+          },
+          {
+            "type": "regex_control_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_hex_escape",
+            "named": true
+          },
+          {
+            "type": "regex_literal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_named_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_octal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_posix_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_quoted_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_unicode_escape",
+            "named": true
+          }
+        ]
+      },
       "closing": {
         "multiple": false,
         "required": true,
@@ -11613,16 +12115,6 @@
           {
             "type": "]",
             "named": false
-          }
-        ]
-      },
-      "left": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_class_set",
-            "named": true
           }
         ]
       },
@@ -11635,34 +12127,256 @@
             "named": false
           }
         ]
-      },
-      "operator": {
-        "multiple": true,
-        "required": false,
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_comment",
+          "named": true
+        },
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_character_class_escape",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "regex_character_property",
+    "named": true,
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
         "types": [
           {
-            "type": "regex_set_operator",
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_property_name",
             "named": true
           }
         ]
       },
-      "right": {
-        "multiple": true,
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "{",
+            "named": false
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
         "required": false,
         "types": [
           {
-            "type": "regex_class_set",
+            "type": "regex_property_value",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "regex_class_character",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "regex_class_intersection",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_backspace_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_class",
+            "named": true
+          },
+          {
+            "type": "regex_character_class_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_class_character",
+            "named": true
+          },
+          {
+            "type": "regex_class_intersection",
+            "named": true
+          },
+          {
+            "type": "regex_class_range",
+            "named": true
+          },
+          {
+            "type": "regex_class_subtraction",
+            "named": true
+          },
+          {
+            "type": "regex_class_symmetric_difference",
+            "named": true
+          },
+          {
+            "type": "regex_class_union",
+            "named": true
+          },
+          {
+            "type": "regex_control_escape",
+            "named": true
+          },
+          {
+            "type": "regex_control_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_hex_escape",
+            "named": true
+          },
+          {
+            "type": "regex_literal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_named_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_octal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_posix_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_quoted_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_unicode_escape",
+            "named": true
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "&&",
+            "named": false
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_backspace_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_class",
+            "named": true
+          },
+          {
+            "type": "regex_character_class_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_class_character",
+            "named": true
+          },
+          {
+            "type": "regex_class_range",
+            "named": true
+          },
+          {
+            "type": "regex_class_union",
+            "named": true
+          },
+          {
+            "type": "regex_control_escape",
+            "named": true
+          },
+          {
+            "type": "regex_control_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_hex_escape",
+            "named": true
+          },
+          {
+            "type": "regex_literal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_named_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_octal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_posix_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_quoted_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_unicode_escape",
             "named": true
           }
         ]
       }
     },
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": false,
       "types": [
         {
-          "type": "regex_class_set",
+          "type": "regex_verbose_comment",
+          "named": true
+        },
+        {
+          "type": "regex_verbose_whitespace",
           "named": true
         }
       ]
@@ -11677,11 +12391,39 @@
         "required": true,
         "types": [
           {
-            "type": "regex_character",
+            "type": "regex_backspace_escape",
             "named": true
           },
           {
-            "type": "regex_escape",
+            "type": "regex_class_character",
+            "named": true
+          },
+          {
+            "type": "regex_control_escape",
+            "named": true
+          },
+          {
+            "type": "regex_control_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_hex_escape",
+            "named": true
+          },
+          {
+            "type": "regex_literal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_named_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_octal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_unicode_escape",
             "named": true
           }
         ]
@@ -11701,11 +12443,39 @@
         "required": true,
         "types": [
           {
-            "type": "regex_character",
+            "type": "regex_backspace_escape",
             "named": true
           },
           {
-            "type": "regex_escape",
+            "type": "regex_class_character",
+            "named": true
+          },
+          {
+            "type": "regex_control_escape",
+            "named": true
+          },
+          {
+            "type": "regex_control_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_hex_escape",
+            "named": true
+          },
+          {
+            "type": "regex_literal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_named_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_octal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_unicode_escape",
             "named": true
           }
         ]
@@ -11716,18 +12486,382 @@
       "required": false,
       "types": [
         {
-          "type": "regex_comment",
+          "type": "regex_verbose_comment",
           "named": true
         },
         {
-          "type": "regex_whitespace",
+          "type": "regex_verbose_whitespace",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "regex_class_set",
+    "type": "regex_class_subtraction",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_backspace_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_class",
+            "named": true
+          },
+          {
+            "type": "regex_character_class_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_class_character",
+            "named": true
+          },
+          {
+            "type": "regex_class_intersection",
+            "named": true
+          },
+          {
+            "type": "regex_class_range",
+            "named": true
+          },
+          {
+            "type": "regex_class_subtraction",
+            "named": true
+          },
+          {
+            "type": "regex_class_symmetric_difference",
+            "named": true
+          },
+          {
+            "type": "regex_class_union",
+            "named": true
+          },
+          {
+            "type": "regex_control_escape",
+            "named": true
+          },
+          {
+            "type": "regex_control_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_hex_escape",
+            "named": true
+          },
+          {
+            "type": "regex_literal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_named_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_octal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_posix_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_quoted_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_unicode_escape",
+            "named": true
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "--",
+            "named": false
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_backspace_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_class",
+            "named": true
+          },
+          {
+            "type": "regex_character_class_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_class_character",
+            "named": true
+          },
+          {
+            "type": "regex_class_range",
+            "named": true
+          },
+          {
+            "type": "regex_class_union",
+            "named": true
+          },
+          {
+            "type": "regex_control_escape",
+            "named": true
+          },
+          {
+            "type": "regex_control_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_hex_escape",
+            "named": true
+          },
+          {
+            "type": "regex_literal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_named_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_octal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_posix_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_quoted_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_unicode_escape",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_comment",
+          "named": true
+        },
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_class_symmetric_difference",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_backspace_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_class",
+            "named": true
+          },
+          {
+            "type": "regex_character_class_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_class_character",
+            "named": true
+          },
+          {
+            "type": "regex_class_intersection",
+            "named": true
+          },
+          {
+            "type": "regex_class_range",
+            "named": true
+          },
+          {
+            "type": "regex_class_subtraction",
+            "named": true
+          },
+          {
+            "type": "regex_class_symmetric_difference",
+            "named": true
+          },
+          {
+            "type": "regex_class_union",
+            "named": true
+          },
+          {
+            "type": "regex_control_escape",
+            "named": true
+          },
+          {
+            "type": "regex_control_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_hex_escape",
+            "named": true
+          },
+          {
+            "type": "regex_literal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_named_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_octal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_posix_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_quoted_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_unicode_escape",
+            "named": true
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "~~",
+            "named": false
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_backspace_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_class",
+            "named": true
+          },
+          {
+            "type": "regex_character_class_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_class_character",
+            "named": true
+          },
+          {
+            "type": "regex_class_range",
+            "named": true
+          },
+          {
+            "type": "regex_class_union",
+            "named": true
+          },
+          {
+            "type": "regex_control_escape",
+            "named": true
+          },
+          {
+            "type": "regex_control_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_hex_escape",
+            "named": true
+          },
+          {
+            "type": "regex_literal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_named_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_octal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_posix_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_quoted_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_unicode_escape",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_comment",
+          "named": true
+        },
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_class_union",
     "named": true,
     "fields": {},
     "children": {
@@ -11735,7 +12869,7 @@
       "required": true,
       "types": [
         {
-          "type": "regex_character",
+          "type": "regex_backspace_escape",
           "named": true
         },
         {
@@ -11743,36 +12877,93 @@
           "named": true
         },
         {
+          "type": "regex_character_class_escape",
+          "named": true
+        },
+        {
+          "type": "regex_character_property",
+          "named": true
+        },
+        {
+          "type": "regex_class_character",
+          "named": true
+        },
+        {
           "type": "regex_class_range",
           "named": true
         },
         {
-          "type": "regex_comment",
+          "type": "regex_control_escape",
           "named": true
         },
         {
-          "type": "regex_escape",
+          "type": "regex_control_sequence",
           "named": true
         },
         {
-          "type": "regex_property",
+          "type": "regex_hex_escape",
           "named": true
         },
         {
-          "type": "regex_quote",
+          "type": "regex_literal_escape",
           "named": true
         },
         {
-          "type": "regex_whitespace",
+          "type": "regex_named_unicode_escape",
+          "named": true
+        },
+        {
+          "type": "regex_octal_escape",
+          "named": true
+        },
+        {
+          "type": "regex_posix_character_property",
+          "named": true
+        },
+        {
+          "type": "regex_quoted_sequence",
+          "named": true
+        },
+        {
+          "type": "regex_unicode_escape",
+          "named": true
+        },
+        {
+          "type": "regex_verbose_comment",
+          "named": true
+        },
+        {
+          "type": "regex_verbose_whitespace",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "regex_comment",
+    "type": "regex_comment_group",
     "named": true,
-    "fields": {},
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": false,
       "required": false,
@@ -11785,65 +12976,286 @@
     }
   },
   {
-    "type": "regex_conditional",
+    "type": "regex_concatenation",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "regex_absent_function",
+          "named": true
+        },
+        {
+          "type": "regex_anchor",
+          "named": true
+        },
+        {
+          "type": "regex_atomic_group",
+          "named": true
+        },
+        {
+          "type": "regex_atomic_script_run_group",
+          "named": true
+        },
+        {
+          "type": "regex_backreference",
+          "named": true
+        },
+        {
+          "type": "regex_backtracking_directive",
+          "named": true
+        },
+        {
+          "type": "regex_balancing_group",
+          "named": true
+        },
+        {
+          "type": "regex_branch_reset_group",
+          "named": true
+        },
+        {
+          "type": "regex_callout",
+          "named": true
+        },
+        {
+          "type": "regex_capturing_group",
+          "named": true
+        },
+        {
+          "type": "regex_character_class",
+          "named": true
+        },
+        {
+          "type": "regex_character_class_escape",
+          "named": true
+        },
+        {
+          "type": "regex_character_property",
+          "named": true
+        },
+        {
+          "type": "regex_comment_group",
+          "named": true
+        },
+        {
+          "type": "regex_conditional_group",
+          "named": true
+        },
+        {
+          "type": "regex_control_escape",
+          "named": true
+        },
+        {
+          "type": "regex_control_sequence",
+          "named": true
+        },
+        {
+          "type": "regex_flag_setting",
+          "named": true
+        },
+        {
+          "type": "regex_hex_escape",
+          "named": true
+        },
+        {
+          "type": "regex_literal_character",
+          "named": true
+        },
+        {
+          "type": "regex_literal_escape",
+          "named": true
+        },
+        {
+          "type": "regex_match_reset",
+          "named": true
+        },
+        {
+          "type": "regex_named_capturing_group",
+          "named": true
+        },
+        {
+          "type": "regex_named_unicode_escape",
+          "named": true
+        },
+        {
+          "type": "regex_negative_lookahead_assertion",
+          "named": true
+        },
+        {
+          "type": "regex_negative_lookbehind_assertion",
+          "named": true
+        },
+        {
+          "type": "regex_non_atomic_positive_lookahead_assertion",
+          "named": true
+        },
+        {
+          "type": "regex_non_atomic_positive_lookbehind_assertion",
+          "named": true
+        },
+        {
+          "type": "regex_non_capturing_group",
+          "named": true
+        },
+        {
+          "type": "regex_octal_escape",
+          "named": true
+        },
+        {
+          "type": "regex_positive_lookahead_assertion",
+          "named": true
+        },
+        {
+          "type": "regex_positive_lookbehind_assertion",
+          "named": true
+        },
+        {
+          "type": "regex_posix_character_property",
+          "named": true
+        },
+        {
+          "type": "regex_quoted_sequence",
+          "named": true
+        },
+        {
+          "type": "regex_repetition",
+          "named": true
+        },
+        {
+          "type": "regex_scoped_flags_group",
+          "named": true
+        },
+        {
+          "type": "regex_script_run_group",
+          "named": true
+        },
+        {
+          "type": "regex_subpattern_call",
+          "named": true
+        },
+        {
+          "type": "regex_unicode_escape",
+          "named": true
+        },
+        {
+          "type": "regex_verbose_comment",
+          "named": true
+        },
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        },
+        {
+          "type": "regex_wildcard",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_conditional_group",
     "named": true,
     "fields": {
-      "alternative": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_sequence",
-            "named": true
-          }
-        ]
-      },
       "closing": {
         "multiple": false,
         "required": true,
         "types": [
           {
-            "type": "regex_group_close",
-            "named": true
+            "type": ")",
+            "named": false
           }
         ]
       },
       "condition": {
         "multiple": false,
-        "required": false,
+        "required": true,
         "types": [
           {
-            "type": "regex_group",
+            "type": "regex_atomic_group",
+            "named": true
+          },
+          {
+            "type": "regex_atomic_script_run_group",
+            "named": true
+          },
+          {
+            "type": "regex_balancing_group",
+            "named": true
+          },
+          {
+            "type": "regex_branch_reset_group",
+            "named": true
+          },
+          {
+            "type": "regex_capturing_group",
+            "named": true
+          },
+          {
+            "type": "regex_define_condition",
+            "named": true
+          },
+          {
+            "type": "regex_named_capturing_group",
+            "named": true
+          },
+          {
+            "type": "regex_negative_lookahead_assertion",
+            "named": true
+          },
+          {
+            "type": "regex_negative_lookbehind_assertion",
+            "named": true
+          },
+          {
+            "type": "regex_non_atomic_positive_lookahead_assertion",
+            "named": true
+          },
+          {
+            "type": "regex_non_atomic_positive_lookbehind_assertion",
+            "named": true
+          },
+          {
+            "type": "regex_non_capturing_group",
+            "named": true
+          },
+          {
+            "type": "regex_positive_lookahead_assertion",
+            "named": true
+          },
+          {
+            "type": "regex_positive_lookbehind_assertion",
+            "named": true
+          },
+          {
+            "type": "regex_recursion_condition",
+            "named": true
+          },
+          {
+            "type": "regex_reference_condition",
+            "named": true
+          },
+          {
+            "type": "regex_scoped_flags_group",
+            "named": true
+          },
+          {
+            "type": "regex_script_run_group",
+            "named": true
+          },
+          {
+            "type": "regex_version_condition",
             "named": true
           }
         ]
       },
-      "consequence": {
+      "no_pattern": {
         "multiple": false,
         "required": false,
         "types": [
           {
-            "type": "regex_sequence",
-            "named": true
-          }
-        ]
-      },
-      "group": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_reference_number",
-            "named": true
-          }
-        ]
-      },
-      "name": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_reference_name",
+            "type": "regex_concatenation",
             "named": true
           }
         ]
@@ -11853,7 +13265,17 @@
         "required": true,
         "types": [
           {
-            "type": "regex_group_open",
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "yes_pattern": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_concatenation",
             "named": true
           }
         ]
@@ -11864,31 +13286,39 @@
       "required": false,
       "types": [
         {
-          "type": "regex_group_close",
-          "named": true
-        },
-        {
-          "type": "regex_group_open",
-          "named": true
-        },
-        {
-          "type": "regex_recursion_level",
-          "named": true
-        },
-        {
-          "type": "regex_version",
+          "type": "regex_verbose_whitespace",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "regex_count",
+    "type": "regex_control_character",
     "named": true,
     "fields": {}
   },
   {
-    "type": "regex_directive",
+    "type": "regex_control_sequence",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "regex_control_character",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_decimal_digits",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "regex_define_condition",
     "named": true,
     "fields": {
       "closing": {
@@ -11896,7 +13326,62 @@
         "required": true,
         "types": [
           {
-            "type": "regex_group_close",
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "regex_directive_argument",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "regex_flag_setting",
+    "named": true,
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "disable": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_flag_set",
+            "named": true
+          }
+        ]
+      },
+      "enable": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_flag_set",
+            "named": true
+          },
+          {
+            "type": "regex_text_segment_option",
             "named": true
           }
         ]
@@ -11906,30 +13391,61 @@
         "required": true,
         "types": [
           {
-            "type": "regex_group_open",
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "regex_global_option",
+    "named": true,
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_option_name",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
             "named": true
           }
         ]
       }
-    },
-    "children": {
-      "multiple": false,
-      "required": false,
-      "types": [
-        {
-          "type": "regex_directive_name",
-          "named": true
-        }
-      ]
     }
   },
   {
-    "type": "regex_directive_name",
-    "named": true,
-    "fields": {}
-  },
-  {
-    "type": "regex_escape",
+    "type": "regex_hex_escape",
     "named": true,
     "fields": {
       "closing": {
@@ -11943,25 +13459,11 @@
         ]
       },
       "digits": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_hex_digits",
-            "named": true
-          },
-          {
-            "type": "regex_octal_digits",
-            "named": true
-          }
-        ]
-      },
-      "name": {
         "multiple": false,
         "required": false,
         "types": [
           {
-            "type": "regex_character_name",
+            "type": "regex_hexadecimal_digits",
             "named": true
           }
         ]
@@ -11975,165 +13477,7 @@
             "named": false
           }
         ]
-      },
-      "value": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_control_character",
-            "named": true
-          }
-        ]
       }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "regex_whitespace",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "regex_global_option",
-    "named": true,
-    "fields": {
-      "closing": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "regex_group_close",
-            "named": true
-          }
-        ]
-      },
-      "opening": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "regex_group_open",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": false,
-      "required": false,
-      "types": [
-        {
-          "type": "regex_count",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "regex_group",
-    "named": true,
-    "fields": {
-      "body": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_pattern",
-            "named": true
-          }
-        ]
-      },
-      "closing": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "regex_group_close",
-            "named": true
-          }
-        ]
-      },
-      "kind": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_group_specifier",
-            "named": true
-          }
-        ]
-      },
-      "opening": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "regex_group_open",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "regex_group_specifier",
-    "named": true,
-    "fields": {
-      "disable": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_flags",
-            "named": true
-          }
-        ]
-      },
-      "enable": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_flags",
-            "named": true
-          }
-        ]
-      },
-      "name": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_reference_name",
-            "named": true
-          }
-        ]
-      },
-      "subtract": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_reference_name",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": false,
-      "required": false,
-      "types": [
-        {
-          "type": "regex_group_kind",
-          "named": true
-        }
-      ]
     }
   },
   {
@@ -12160,41 +13504,430 @@
           "named": true
         },
         {
-          "type": "regex_global_option",
-          "named": true
-        },
-        {
           "type": "regex_open",
-          "named": true
-        },
-        {
-          "type": "regex_whitespace",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "regex_option_setting",
+    "type": "regex_literal_character",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "regex_literal_escape",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "regex_named_capturing_group",
     "named": true,
     "fields": {
-      "disable": {
+      "body": {
         "multiple": false,
         "required": false,
         "types": [
           {
-            "type": "regex_flags",
+            "type": "regex_alternation",
             "named": true
           }
         ]
       },
-      "enable": {
-        "multiple": true,
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_group_name",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_named_unicode_escape",
+    "named": true,
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
+      "digits": {
+        "multiple": false,
         "required": false,
         "types": [
           {
-            "type": "regex_flags",
+            "type": "regex_hexadecimal_digits",
             "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_unicode_character_name",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "{",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "regex_negative_lookahead_assertion",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "!",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_negative_lookbehind_assertion",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "<!",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_non_atomic_positive_lookahead_assertion",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "*",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_non_atomic_positive_lookbehind_assertion",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "<*",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_non_capturing_group",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_octal_digits",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "regex_octal_escape",
+    "named": true,
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
+      "digits": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_octal_digits",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "{",
+            "named": false
           }
         ]
       }
@@ -12206,22 +13939,148 @@
     "fields": {
       "body": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "regex_alternation",
             "named": true
-          },
-          {
-            "type": "regex_sequence",
-            "named": true
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_global_option",
+          "named": true
+        },
+        {
+          "type": "regex_multiline_start",
+          "named": true
+        },
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
     }
   },
   {
-    "type": "regex_property",
+    "type": "regex_positive_lookahead_assertion",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "=",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_positive_lookbehind_assertion",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "<=",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_posix_character_property",
     "named": true,
     "fields": {
       "closing": {
@@ -12230,10 +14089,6 @@
         "types": [
           {
             "type": "]",
-            "named": false
-          },
-          {
-            "type": "}",
             "named": false
           }
         ]
@@ -12255,10 +14110,6 @@
           {
             "type": "[",
             "named": false
-          },
-          {
-            "type": "{",
-            "named": false
           }
         ]
       },
@@ -12267,7 +14118,7 @@
         "required": false,
         "types": [
           {
-            "type": "regex_property_name",
+            "type": "regex_property_value",
             "named": true
           }
         ]
@@ -12275,87 +14126,7 @@
     }
   },
   {
-    "type": "regex_quantification",
-    "named": true,
-    "fields": {
-      "operand": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "regex_absent_function",
-            "named": true
-          },
-          {
-            "type": "regex_backreference",
-            "named": true
-          },
-          {
-            "type": "regex_callout",
-            "named": true
-          },
-          {
-            "type": "regex_character",
-            "named": true
-          },
-          {
-            "type": "regex_character_class",
-            "named": true
-          },
-          {
-            "type": "regex_conditional",
-            "named": true
-          },
-          {
-            "type": "regex_directive",
-            "named": true
-          },
-          {
-            "type": "regex_escape",
-            "named": true
-          },
-          {
-            "type": "regex_group",
-            "named": true
-          },
-          {
-            "type": "regex_property",
-            "named": true
-          },
-          {
-            "type": "regex_subpattern",
-            "named": true
-          },
-          {
-            "type": "regex_wildcard",
-            "named": true
-          }
-        ]
-      },
-      "quantifier": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "regex_quantifier",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": false,
-      "required": false,
-      "types": [
-        {
-          "type": "regex_whitespace",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "regex_quantifier",
+    "type": "regex_quant_amount",
     "named": true,
     "fields": {
       "closing": {
@@ -12364,50 +14135,6 @@
         "types": [
           {
             "type": "}",
-            "named": false
-          }
-        ]
-      },
-      "count": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_count",
-            "named": true
-          }
-        ]
-      },
-      "maximum": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_count",
-            "named": true
-          }
-        ]
-      },
-      "minimum": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "regex_count",
-            "named": true
-          }
-        ]
-      },
-      "modifier": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "+",
-            "named": false
-          },
-          {
-            "type": "?",
             "named": false
           }
         ]
@@ -12442,29 +14169,173 @@
       }
     },
     "children": {
-      "multiple": true,
+      "multiple": false,
       "required": false,
       "types": [
         {
-          "type": "regex_whitespace",
+          "type": "regex_quant_range",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "regex_quote",
+    "type": "regex_quant_range",
     "named": true,
-    "fields": {},
+    "fields": {
+      "count": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "maximum": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "minimum": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": false,
       "types": [
         {
-          "type": "regex_character",
+          "type": "regex_verbose_whitespace",
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "regex_quantifier",
+    "named": true,
+    "fields": {
+      "amount": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_quant_amount",
+            "named": true
+          }
+        ]
+      },
+      "modifier": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "+",
+            "named": false
+          },
+          {
+            "type": "?",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_quoted_sequence",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "regex_class_character",
+          "named": true
+        },
+        {
+          "type": "regex_literal_character",
+          "named": true
+        },
+        {
+          "type": "regex_quote_end",
+          "named": true
+        },
+        {
+          "type": "regex_quote_start",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_recursion_condition",
+    "named": true,
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "group": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_group_name",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
     }
   },
   {
@@ -12476,27 +14347,197 @@
       "required": true,
       "types": [
         {
-          "type": "regex_count",
+          "type": "regex_decimal_digits",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "regex_reference_number",
+    "type": "regex_reference_condition",
     "named": true,
     "fields": {
-      "sign": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "group": {
         "multiple": false,
         "required": false,
         "types": [
           {
-            "type": "+",
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "level": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_recursion_level",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_group_name",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
             "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "regex_repetition",
+    "named": true,
+    "fields": {
+      "operand": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_absent_function",
+            "named": true
           },
           {
-            "type": "-",
-            "named": false
+            "type": "regex_atomic_group",
+            "named": true
+          },
+          {
+            "type": "regex_atomic_script_run_group",
+            "named": true
+          },
+          {
+            "type": "regex_backreference",
+            "named": true
+          },
+          {
+            "type": "regex_backtracking_directive",
+            "named": true
+          },
+          {
+            "type": "regex_balancing_group",
+            "named": true
+          },
+          {
+            "type": "regex_branch_reset_group",
+            "named": true
+          },
+          {
+            "type": "regex_callout",
+            "named": true
+          },
+          {
+            "type": "regex_capturing_group",
+            "named": true
+          },
+          {
+            "type": "regex_character_class",
+            "named": true
+          },
+          {
+            "type": "regex_character_class_escape",
+            "named": true
+          },
+          {
+            "type": "regex_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_conditional_group",
+            "named": true
+          },
+          {
+            "type": "regex_control_escape",
+            "named": true
+          },
+          {
+            "type": "regex_control_sequence",
+            "named": true
+          },
+          {
+            "type": "regex_hex_escape",
+            "named": true
+          },
+          {
+            "type": "regex_literal_character",
+            "named": true
+          },
+          {
+            "type": "regex_literal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_named_capturing_group",
+            "named": true
+          },
+          {
+            "type": "regex_named_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_non_capturing_group",
+            "named": true
+          },
+          {
+            "type": "regex_octal_escape",
+            "named": true
+          },
+          {
+            "type": "regex_posix_character_property",
+            "named": true
+          },
+          {
+            "type": "regex_scoped_flags_group",
+            "named": true
+          },
+          {
+            "type": "regex_script_run_group",
+            "named": true
+          },
+          {
+            "type": "regex_subpattern_call",
+            "named": true
+          },
+          {
+            "type": "regex_unicode_escape",
+            "named": true
+          },
+          {
+            "type": "regex_wildcard",
+            "named": true
+          }
+        ]
+      },
+      "quantifier": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_quantifier",
+            "named": true
           }
         ]
       }
@@ -12506,97 +14547,130 @@
       "required": false,
       "types": [
         {
-          "type": "regex_count",
+          "type": "regex_verbose_whitespace",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "regex_sequence",
+    "type": "regex_scoped_flags_group",
     "named": true,
-    "fields": {},
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "disable": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_flag_set",
+            "named": true
+          }
+        ]
+      },
+      "enable": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_flag_set",
+            "named": true
+          },
+          {
+            "type": "regex_text_segment_option",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
-      "required": true,
+      "required": false,
       "types": [
         {
-          "type": "regex_absent_function",
-          "named": true
-        },
-        {
-          "type": "regex_anchor",
-          "named": true
-        },
-        {
-          "type": "regex_backreference",
-          "named": true
-        },
-        {
-          "type": "regex_callout",
-          "named": true
-        },
-        {
-          "type": "regex_character",
-          "named": true
-        },
-        {
-          "type": "regex_character_class",
-          "named": true
-        },
-        {
-          "type": "regex_comment",
-          "named": true
-        },
-        {
-          "type": "regex_conditional",
-          "named": true
-        },
-        {
-          "type": "regex_directive",
-          "named": true
-        },
-        {
-          "type": "regex_escape",
-          "named": true
-        },
-        {
-          "type": "regex_group",
-          "named": true
-        },
-        {
-          "type": "regex_option_setting",
-          "named": true
-        },
-        {
-          "type": "regex_property",
-          "named": true
-        },
-        {
-          "type": "regex_quantification",
-          "named": true
-        },
-        {
-          "type": "regex_quote",
-          "named": true
-        },
-        {
-          "type": "regex_subpattern",
-          "named": true
-        },
-        {
-          "type": "regex_whitespace",
-          "named": true
-        },
-        {
-          "type": "regex_wildcard",
+          "type": "regex_verbose_whitespace",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "regex_subpattern",
+    "type": "regex_script_run_group",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "regex_alternation",
+            "named": true
+          }
+        ]
+      },
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_verbose_whitespace",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_subpattern_call",
     "named": true,
     "fields": {
       "closing": {
@@ -12608,12 +14682,12 @@
             "named": false
           },
           {
-            "type": ">",
+            "type": ")",
             "named": false
           },
           {
-            "type": "regex_group_close",
-            "named": true
+            "type": ">",
+            "named": false
           }
         ]
       },
@@ -12622,7 +14696,7 @@
         "required": false,
         "types": [
           {
-            "type": "regex_reference_number",
+            "type": "regex_decimal_digits",
             "named": true
           }
         ]
@@ -12632,7 +14706,7 @@
         "required": false,
         "types": [
           {
-            "type": "regex_reference_name",
+            "type": "regex_group_name",
             "named": true
           }
         ]
@@ -12646,36 +14720,163 @@
             "named": false
           },
           {
-            "type": "<",
+            "type": "(",
             "named": false
           },
           {
-            "type": "regex_group_open",
-            "named": true
+            "type": "<",
+            "named": false
           }
         ]
       }
     }
   },
   {
-    "type": "regex_version",
+    "type": "regex_text_segment_option",
     "named": true,
-    "fields": {},
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "{",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "regex_unicode_escape",
+    "named": true,
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "}",
+            "named": false
+          }
+        ]
+      },
+      "digits": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_hexadecimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "{",
+            "named": false
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
-      "required": true,
+      "required": false,
       "types": [
         {
-          "type": "regex_count",
+          "type": "regex_verbose_whitespace",
           "named": true
         }
       ]
     }
   },
   {
-    "type": "regex_wildcard",
+    "type": "regex_verbose_comment",
     "named": true,
-    "fields": {}
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "regex_comment_content",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "regex_version_condition",
+    "named": true,
+    "fields": {
+      "closing": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ")",
+            "named": false
+          }
+        ]
+      },
+      "major": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "minor": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "regex_decimal_digits",
+            "named": true
+          }
+        ]
+      },
+      "opening": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "(",
+            "named": false
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "=",
+            "named": false
+          },
+          {
+            "type": ">=",
+            "named": false
+          }
+        ]
+      }
+    }
   },
   {
     "type": "repeat_while_statement",
@@ -13801,7 +16002,7 @@
     "fields": {
       "body": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "accessor_block",
@@ -14821,6 +17022,10 @@
           },
           {
             "type": "inline_array_expression",
+            "named": true
+          },
+          {
+            "type": "key_path_expression",
             "named": true
           },
           {
@@ -16566,6 +18771,10 @@
     "named": false
   },
   {
+    "type": "&&",
+    "named": false
+  },
+  {
     "type": "'",
     "named": false
   },
@@ -16595,6 +18804,10 @@
   },
   {
     "type": "-",
+    "named": false
+  },
+  {
+    "type": "--",
     "named": false
   },
   {
@@ -16690,39 +18903,7 @@
     "named": false
   },
   {
-    "type": "ACCEPT",
-    "named": false
-  },
-  {
-    "type": "ANY",
-    "named": false
-  },
-  {
-    "type": "ANYCRLF",
-    "named": false
-  },
-  {
     "type": "Any",
-    "named": false
-  },
-  {
-    "type": "BSR_ANYCRLF",
-    "named": false
-  },
-  {
-    "type": "BSR_UNICODE",
-    "named": false
-  },
-  {
-    "type": "COMMIT",
-    "named": false
-  },
-  {
-    "type": "CR",
-    "named": false
-  },
-  {
-    "type": "CRLF",
     "named": false
   },
   {
@@ -16734,67 +18915,7 @@
     "named": false
   },
   {
-    "type": "F",
-    "named": false
-  },
-  {
-    "type": "FAIL",
-    "named": false
-  },
-  {
-    "type": "LF",
-    "named": false
-  },
-  {
-    "type": "LIMIT_DEPTH",
-    "named": false
-  },
-  {
-    "type": "LIMIT_HEAP",
-    "named": false
-  },
-  {
-    "type": "LIMIT_MATCH",
-    "named": false
-  },
-  {
-    "type": "MARK",
-    "named": false
-  },
-  {
-    "type": "NOTEMPTY",
-    "named": false
-  },
-  {
-    "type": "NOTEMPTY_ATSTART",
-    "named": false
-  },
-  {
-    "type": "NO_AUTO_POSSESS",
-    "named": false
-  },
-  {
-    "type": "NO_DOTSTAR_ANCHOR",
-    "named": false
-  },
-  {
-    "type": "NO_JIT",
-    "named": false
-  },
-  {
-    "type": "NO_START_OPT",
-    "named": false
-  },
-  {
-    "type": "NUL",
-    "named": false
-  },
-  {
     "type": "P",
-    "named": false
-  },
-  {
-    "type": "PRUNE",
     "named": false
   },
   {
@@ -16806,15 +18927,7 @@
     "named": false
   },
   {
-    "type": "SKIP",
-    "named": false
-  },
-  {
     "type": "Self",
-    "named": false
-  },
-  {
-    "type": "THEN",
     "named": false
   },
   {
@@ -16823,14 +18936,6 @@
   },
   {
     "type": "U+",
-    "named": false
-  },
-  {
-    "type": "UCP",
-    "named": false
-  },
-  {
-    "type": "UTF",
     "named": false
   },
   {
@@ -16858,10 +18963,6 @@
     "named": false
   },
   {
-    "type": "\\E",
-    "named": false
-  },
-  {
     "type": "\\M-",
     "named": false
   },
@@ -16871,10 +18972,6 @@
   },
   {
     "type": "\\P",
-    "named": false
-  },
-  {
-    "type": "\\Q",
     "named": false
   },
   {
@@ -16970,6 +19067,10 @@
     "named": false
   },
   {
+    "type": "asr",
+    "named": false
+  },
+  {
     "type": "assignment",
     "named": false
   },
@@ -16983,6 +19084,14 @@
   },
   {
     "type": "async",
+    "named": false
+  },
+  {
+    "type": "atomic",
+    "named": false
+  },
+  {
+    "type": "atomic_script_run",
     "named": false
   },
   {
@@ -17122,6 +19231,10 @@
     "named": false
   },
   {
+    "type": "g",
+    "named": false
+  },
+  {
     "type": "get",
     "named": false
   },
@@ -17230,8 +19343,40 @@
     "named": false
   },
   {
+    "type": "napla",
+    "named": false
+  },
+  {
+    "type": "naplb",
+    "named": false
+  },
+  {
+    "type": "negative_lookahead",
+    "named": false
+  },
+  {
+    "type": "negative_lookbehind",
+    "named": false
+  },
+  {
     "type": "nil_literal",
     "named": true
+  },
+  {
+    "type": "nla",
+    "named": false
+  },
+  {
+    "type": "nlb",
+    "named": false
+  },
+  {
+    "type": "non_atomic_positive_lookahead",
+    "named": false
+  },
+  {
+    "type": "non_atomic_positive_lookbehind",
+    "named": false
   },
   {
     "type": "none",
@@ -17286,6 +19431,22 @@
     "named": false
   },
   {
+    "type": "pla",
+    "named": false
+  },
+  {
+    "type": "plb",
+    "named": false
+  },
+  {
+    "type": "positive_lookahead",
+    "named": false
+  },
+  {
+    "type": "positive_lookbehind",
+    "named": false
+  },
+  {
     "type": "postfix",
     "named": false
   },
@@ -17322,7 +19483,23 @@
     "named": true
   },
   {
-    "type": "regex_character_name",
+    "type": "regex_backspace_escape",
+    "named": true
+  },
+  {
+    "type": "regex_callout_argument",
+    "named": true
+  },
+  {
+    "type": "regex_callout_name",
+    "named": true
+  },
+  {
+    "type": "regex_callout_tag_name",
+    "named": true
+  },
+  {
+    "type": "regex_callout_text",
     "named": true
   },
   {
@@ -17334,31 +19511,31 @@
     "named": true
   },
   {
-    "type": "regex_control_character",
+    "type": "regex_control_escape",
     "named": true
   },
   {
-    "type": "regex_flags",
+    "type": "regex_directive_name",
     "named": true
   },
   {
-    "type": "regex_group_close",
+    "type": "regex_flag_set",
     "named": true
   },
   {
-    "type": "regex_group_kind",
+    "type": "regex_group_name",
     "named": true
   },
   {
-    "type": "regex_group_open",
+    "type": "regex_hexadecimal_digits",
     "named": true
   },
   {
-    "type": "regex_hex_digits",
+    "type": "regex_match_reset",
     "named": true
   },
   {
-    "type": "regex_octal_digits",
+    "type": "regex_multiline_start",
     "named": true
   },
   {
@@ -17366,19 +19543,35 @@
     "named": true
   },
   {
+    "type": "regex_option_name",
+    "named": true
+  },
+  {
     "type": "regex_property_name",
     "named": true
   },
   {
-    "type": "regex_reference_name",
+    "type": "regex_property_value",
     "named": true
   },
   {
-    "type": "regex_set_operator",
+    "type": "regex_quote_end",
     "named": true
   },
   {
-    "type": "regex_whitespace",
+    "type": "regex_quote_start",
+    "named": true
+  },
+  {
+    "type": "regex_unicode_character_name",
+    "named": true
+  },
+  {
+    "type": "regex_verbose_whitespace",
+    "named": true
+  },
+  {
+    "type": "regex_wildcard",
     "named": true
   },
   {
@@ -17406,6 +19599,10 @@
     "named": false
   },
   {
+    "type": "script_run",
+    "named": false
+  },
+  {
     "type": "self",
     "named": false
   },
@@ -17419,6 +19616,10 @@
   },
   {
     "type": "some",
+    "named": false
+  },
+  {
+    "type": "sr",
     "named": false
   },
   {
@@ -17514,6 +19715,10 @@
     "named": false
   },
   {
+    "type": "w",
+    "named": false
+  },
+  {
     "type": "weak",
     "named": false
   },
@@ -17551,6 +19756,10 @@
   },
   {
     "type": "~",
+    "named": false
+  },
+  {
+    "type": "~~",
     "named": false
   }
 ]
