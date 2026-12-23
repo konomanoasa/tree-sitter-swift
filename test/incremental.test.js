@@ -657,6 +657,32 @@ test("Qualifying concurrent moves the adjacent parentheses to the attribute in a
   assert.equal(type.childForFieldName("parameters")?.text, "()");
 });
 
+test("Removing a macro leaves the final attribute at the end of its branch", () => {
+  const source = "#if A\n@A @B(x) /* gap */\n#m\n#endif\nfunc f() {}";
+  const startIndex = source.indexOf("#m");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 3, insert: "", hasError: false },
+  ]);
+  assert.equal(root.firstNamedChild?.type, "function_declaration");
+  const [branch] = root.descendantsOfType("if_directive");
+  assert.equal(branch.text, "#if A\n@A @B(x)");
+  assert.equal(branch.nextNamedSibling?.text, "/* gap */");
+});
+
+test("Editing an ABI initializer after another attribute keeps its member scope", () => {
+  const source = "struct S { @A @abi(init?(x: Int)) init?(y: Int) {} }";
+  const root = checkHistory(source, [
+    {
+      startIndex: source.indexOf("?"),
+      deleteCount: 1,
+      insert: "",
+      hasError: false,
+    },
+  ]);
+  const [args] = root.descendantsOfType("attribute_arguments");
+  assert.equal(args.text, "(init(x: Int))");
+});
+
 test("Renaming an attribute rechecks the signature of each occurrence", () => {
   const source = "@abi(func old()) @MainActor @A() func f() {}";
   const startIndex = source.indexOf("A()");

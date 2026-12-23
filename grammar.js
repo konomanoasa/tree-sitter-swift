@@ -328,22 +328,13 @@ function accessorBlocks() {
   };
 }
 
-const contextualModifiers = [
-  "final",
-  "override",
-  "required",
-  "convenience",
-  "dynamic",
-  "optional",
+const ambiguousModifiers = [
   "mutating",
   "nonmutating",
-  "lazy",
   "weak",
-  "indirect",
   "prefix",
   "infix",
   "postfix",
-  "distributed",
   "isolated",
   "borrowing",
   "consuming",
@@ -547,6 +538,14 @@ function compilationRules(prefix, items) {
   };
 }
 
+function attributeList($) {
+  return seq($._attribute, repeat($._attribute));
+}
+
+function conditionalAttributes($) {
+  return alias($.conditional_attributes, $.conditional_compilation_block);
+}
+
 function conditionalAttributeRules() {
   const rules = {};
   for (const keyword of ["if", "elseif", "else"]) {
@@ -556,11 +555,16 @@ function conditionalAttributeRules() {
     rules[`attribute_${keyword}_directive`] = ($) =>
       seq(
         $[`_${keyword}`],
-        choice($._attributes, alias($._inactive_attribute, $.inactive_code)),
+        choice(
+          $._branch_attributes,
+          alias($._inactive_attribute, $.inactive_code),
+        ),
       );
   }
   return {
     ...rules,
+    _branch_attributes: ($) =>
+      choice($.attribute, seq(attributeList($), optional($.attribute))),
     conditional_attributes: ($) => seq($._attribute_branches, $._endif),
     _attribute_branches: ($) => {
       const branch = (kind, name) => alias($[`${kind}_${name}`], $[name]);
@@ -2283,7 +2287,7 @@ const bodyRules = {
   _signature_open: ($) => seq($._before_signature, "{", $.closure_signature),
   closure_signature: ($) =>
     seq(
-      repeat($.attribute),
+      repeat($._declaration_attribute),
       optional($.capture_list),
       optional(
         seq(
@@ -2349,7 +2353,7 @@ function parameterAttributes($, attribute, rest, plain, attributed) {
     1,
     choice(
       seq(attribute, choice(plain, attributed, rest)),
-      seq(alias($.type_attribute, $.attribute), rest),
+      seq($._type_attribute, rest),
     ),
   );
 }
@@ -2691,7 +2695,7 @@ function typeRules(context) {
       prec.right(
         1,
         seq(
-          alias($.type_attribute, $.attribute),
+          $._type_attribute,
           choice(
             $._plain_type,
             rename($._type_with_attributes, $.attributed_type),
@@ -2845,6 +2849,8 @@ export default grammar({
     $._concrete_type_word,
     $._reference_name,
     $._named_member,
+    $._declaration_attribute,
+    $._type_attribute,
     $._quoted_name,
     $._decimal_integer,
     $._standalone_version,
@@ -2922,7 +2928,6 @@ export default grammar({
     [$._attribute, $._statement_attributes],
     [$._mutate_items],
     [$.mutate_if_directive, $.empty_if_directive],
-    [$._contextual_name],
     [$._ownership],
     [$._type_name, $._identifier],
     [$.type_module_selector, $._identifier],
@@ -3152,6 +3157,7 @@ export default grammar({
     $._specialized_at,
     $._isolated_at,
     $._convention_at,
+    $._attribute_end,
     $._attached,
     $._subscript_open,
     $._nonmember_open,
@@ -3218,7 +3224,16 @@ export default grammar({
           choice(...accessModifiers),
           optional(seq($._attached, "(", "set", ")")),
         ),
-        ...contextualModifiers,
+        ...ambiguousModifiers,
+        "final",
+        "override",
+        "required",
+        "convenience",
+        "dynamic",
+        "optional",
+        "lazy",
+        "indirect",
+        "distributed",
         alias($._const_modifier, "_const"),
         "async",
         "static",
@@ -3335,7 +3350,7 @@ export default grammar({
           seq(
             choice(
               alias($.inheritance_attribute, $.attribute),
-              alias($.type_attribute, $.attribute),
+              $._type_attribute,
             ),
             $._inheritance_target,
           ),
@@ -3934,6 +3949,9 @@ export default grammar({
         ),
       );
     },
+    _declaration_attribute: ($) => seq($.attribute, $._attribute_end),
+    _type_attribute: ($) =>
+      seq(alias($.type_attribute, $.attribute), $._attribute_end),
     attribute: ($) =>
       choice(
         $._general_attribute,
@@ -3953,19 +3971,13 @@ export default grammar({
         builtinAttribute($, "specialized"),
       ),
     _attribute: ($) =>
-      choice(
-        $.attribute,
-        alias($.conditional_attributes, $.conditional_compilation_block),
-      ),
-    _attributes: ($) => seq($._attribute, repeat($._attribute)),
+      choice($._declaration_attribute, conditionalAttributes($)),
+    _attributes: attributeList,
     _statement_attributes: ($) =>
       choice(
+        seq(conditionalAttributes($), repeat($._attribute)),
         seq(
-          alias($.conditional_attributes, $.conditional_compilation_block),
-          repeat($._attribute),
-        ),
-        seq(
-          $.attribute,
+          $._declaration_attribute,
           repeat(
             choice(
               $._attribute,
@@ -5167,16 +5179,10 @@ export default grammar({
     _contextual_name: ($) =>
       choice(
         alias($._ambiguous_unsafe, $.identifier),
-        seq(
-          alias(
-            choice("package", "open", "nonisolated", "unowned"),
-            $.identifier,
-          ),
-          optional($._attached),
-        ),
         alias(
           choice(
-            ...contextualModifiers,
+            ...ambiguousModifiers,
+            "unowned",
             "async",
             "actor",
             "macro",

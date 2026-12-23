@@ -4332,6 +4332,15 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
     return comment ? scan_comment(s, l, valid) : finish(l, UNEXPECTED);
   }
   if (!recovery) {
+    if (valid[ATTRIBUTE_END]) {
+      if (take(l, '#')) {
+        Keyword word;
+        if (read_keyword(l, word) && ends_branch(word)) return false;
+        return emit(l, ATTRIBUTE_END);
+      }
+      if (name_start(l->lookahead) || one_of(l->lookahead, "@[~"))
+        return emit(l, ATTRIBUTE_END);
+    }
     if (valid[PAYLOAD_START] && !one_of(l->lookahead, "/)"))
       return payload_start(l);
     if (valid[AFTER_PARAMETER_COMMA] && !one_of(l->lookahead, "/)"))
@@ -4396,6 +4405,7 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
   if (!recovery && l->lookahead == '(') {
     if (valid[ATTACHED] && !valid[STRING_OPEN] && !left_space)
       return emit(l, ATTACHED);
+    if (valid[ATTRIBUTE_END]) return emit(l, ATTRIBUTE_END);
     if (valid[BEFORE_TYPE_OPERAND]) return function_type_operand(l);
     advance(l);
     if (valid[THROWS_OPEN]) return finish(l, THROWS_OPEN);

@@ -2179,6 +2179,19 @@ test("Modifier words are names unless a declaration follows them", () => {
   ]);
 });
 
+test("Modifier names can start calls outside a declaration prefix", () => {
+  assertStatements([
+    ["package(set)", "call_expression"],
+    ["open(set)", "call_expression"],
+    ["nonisolated(unsafe)", "call_expression"],
+    ["unowned(safe)", "call_expression"],
+    ["final()", "call_expression"],
+    ["prefix()", "call_expression"],
+    ["@A package(set) var x: T", "variable_declaration"],
+    ["@A final class C {}", "class_declaration"],
+  ]);
+});
+
 test("Declaration modifiers constrain access to self and the setter", () => {
   assertStatements([
     ["struct S { mutating nonmutating func f() {} }", "error"],
