@@ -38,7 +38,8 @@ typedef enum {
   BEFORE_GENERICS,
   WHOLE_OPERATOR,
   AFTER_REGEX_CONTROL,
-  AFTER_REGEX_BACKSLASH
+  AFTER_REGEX_BACKSLASH,
+  BEFORE_MODIFIER_NAME
 } Trivia;
 
 enum { CAPTURE_NAMES = 7, PARTIAL_CAPTURE_NAMES = 15 };
@@ -247,7 +248,7 @@ static bool restore(Scanner *s, const char *buffer, unsigned length) {
         (buffer[pos] == CAPTURE_NAMES || buffer[pos] == PARTIAL_CAPTURE_NAMES)
       )
         continue;
-      return pos == length && s->trivia <= AFTER_REGEX_BACKSLASH;
+      return pos == length && s->trivia <= BEFORE_MODIFIER_NAME;
     }
     if (kind > MULTILINE_GROUP) return false;
     if (group_kind(kind) && (!s->depth || top(s)->kind < REGEX)) return false;
@@ -473,32 +474,6 @@ static bool pattern_space(int32_t c) {
   return IN_SET(c, pattern_whitespace_ranges);
 }
 
-static bool raw_identifier(TSLexer *l, const bool *valid) {
-  l->mark_end(l);
-  bool dollar = take(l, '$');
-  bool nonspace = dollar;
-  bool keyword = valid[QUOTED_KEYWORD_OPEN] && !dollar;
-  bool projected = dollar && l->lookahead != '`';
-  bool only_operator =
-    !dollar && (op_name_head(l->lookahead) || l->lookahead == '.');
-  while (l->lookahead != '`') {
-    if (l->eof(l)) return false;
-    int32_t c = take_scalar(l);
-    if (c < 0x20 || c == 0x7f || c == '\\') return false;
-    if (c != ' ' && unicode_space(c)) return false;
-    nonspace |= !pattern_space(c);
-    keyword &= word_continuation(c);
-    only_operator &= op_tail(c) || c == '.';
-  }
-  advance(l);
-  bool call = valid[CONDITION_PREFIX] && l->lookahead == '(';
-  if (keyword && nonspace && (call || !valid[RAW_IDENTIFIER_OPEN]))
-    return emit(l, QUOTED_KEYWORD_OPEN);
-  if (call) return false;
-  enum Token t = projected ? RAW_PROJECTION_OPEN : RAW_IDENTIFIER_OPEN;
-  return valid[t] && nonspace && !only_operator && emit(l, t);
-}
-
 static bool right_space(TSLexer *l) {
   return operator_space(l->lookahead) || one_of(l->lookahead, ")]},;:");
 }
@@ -671,7 +646,7 @@ static bool unprintable(int32_t c, bool multiline) {
   return (c > 0 && c < 0x20 && !(multiline && c == '\t')) || c == 0x7f;
 }
 
-static Trivia bare_regex(TSLexer *l) {
+static Trivia bare_regex(TSLexer *l, bool attached) {
   if (l->lookahead == ' ' || comment_start(l)) return NO_TRIVIA;
   bool trailing_space = false, operator_run = true;
   unsigned groups = 0, classes = 0;
@@ -681,12 +656,21 @@ static Trivia bare_regex(TSLexer *l) {
     if (c < 0) return NO_TRIVIA;
     if (c == '/') {
       if (
-        trailing_space || comment_start(l) || (operator_run && previous == '*')
+        trailing_space ||
+        comment_start(l) ||
+        (operator_run &&
+          (previous == '*' ||
+            (attached && (l->lookahead == '.' || right_space(l)))))
       )
         return NO_TRIVIA;
       return previous == '*' ? BEFORE_REGEX_ENDING_IN_STAR : BEFORE_REGEX;
     }
-    operator_run = operator_run && op_tail(c);
+    if (operator_run && !op_tail(c)) {
+      operator_run = false;
+      bool postfix = c == ':' ? l->lookahead != ':'
+                              : operator_space(c) || one_of(c, ".)]},;");
+      if (attached && postfix) return NO_TRIVIA;
+    }
     trailing_space = c == ' ' && previous != '\\';
     if (c == '\\') {
       if (l->eof(l) || unprintable(l->lookahead, false)) return NO_TRIVIA;
@@ -776,12 +760,22 @@ static bool exponent_digits(TSLexer *l) {
   return decimal(l->lookahead);
 }
 
+static bool digits_end(TSLexer *l, bool fraction) {
+  if (one_of(l->lookahead, "eEpP")) {
+    advance(l);
+    if (!exponent_digits(l)) return false;
+  } else if (fraction ? decimal(l->lookahead) : word_continuation(l->lookahead))
+    return false;
+  return emit(l, fraction ? FRACTION_END : DIGITS_END);
+}
+
 static bool hex_fraction(TSLexer *l) {
   if (decimal(l->lookahead)) return true;
   if (digit_value(l->lookahead) >= 16) return false;
   do advance(l);
   while (digit_value(l->lookahead) < 16 || l->lookahead == '_');
-  return (take(l, 'p') || take(l, 'P')) && exponent_digits(l);
+  if (!take(l, 'p') && !take(l, 'P')) return false;
+  return one_of(l->lookahead, "+-") || decimal(l->lookahead);
 }
 
 static void end_line_strings(Scanner *s) {
@@ -907,7 +901,6 @@ static bool finish_backslash(Scanner *s, TSLexer *l, enum Token token) {
   return (!escaped || set_trivia(s, AFTER_REGEX_BACKSLASH)) && emit(l, token);
 }
 
-/* UAX #29, GB3–GB13. */
 static bool
 finish_grapheme(Scanner *s, TSLexer *l, int32_t first, enum Token token) {
   if (first < 0) return false;
@@ -1002,7 +995,6 @@ static const CanonicalMapping *canonical_mapping(int32_t scalar) {
 
 static void append_capture_scalar(CaptureName *name, int32_t scalar) {
   if (name->length == sizeof(name->bytes)) return;
-  /* Unicode §3.12.2. */
   if (between(scalar, 0xac00, 0xd7a3)) {
     int32_t index = scalar - 0xac00;
     append_capture_scalar(name, 0x1100 + index / 588);
@@ -1430,30 +1422,26 @@ static bool scan_payload(TSLexer *l, const Literal *f, enum Token token) {
 
 static enum Token bracket_kind(TSLexer *l, const Literal *f) {
   if (take(l, '^')) return REGEX_NEGATED_OPEN;
-  if (!take(l, ':') || extends_ascii_character(l)) return TOKEN_COUNT;
+  if (!take(l, ':')) return TOKEN_COUNT;
   bool negated = take(l, '^');
-  if (negated && extends_ascii_character(l)) negated = false;
-  bool value = false, prepend = false;
+  bool opening = true, value = false, prepend = false;
+  int32_t stop = 0;
   while (!l->eof(l) && (!eol(l->lookahead) || spans_lines(f))) {
-    if (take(l, '/')) {
-      if (take_hashes(l, f->hashes)) break;
-      prepend = false;
-      continue;
-    }
     int32_t c = take_scalar(l);
-    if (
-      !prepend &&
-      one_of(c, regex_stops[REGEX_PROPERTY_TEXT]) &&
-      !extends_ascii_character(l)
-    ) {
-      if (c == ':') {
-        enum Token token =
-          negated ? REGEX_NEGATED_POSIX_OPEN : REGEX_POSIX_OPEN;
-        return l->lookahead == ']' ? token : TOKEN_COUNT;
-      }
-      if (c != '=' || value) return TOKEN_COUNT;
+    if (c == '/' && take_hashes(l, f->hashes)) break;
+    bool extends = grapheme_extension(c);
+    if (opening && extends) {
+      if (!negated) break;
+      negated = false;
+    }
+    if (stop && !extends) {
+      if (stop == ':' && c == ']')
+        return negated ? REGEX_NEGATED_POSIX_OPEN : REGEX_POSIX_OPEN;
+      if (stop != '=' || value) break;
       value = true;
     }
+    opening = false;
+    stop = !prepend && one_of(c, regex_stops[REGEX_PROPERTY_TEXT]) ? c : 0;
     prepend = c >= 128 && IN_SET(c, gcb_prepend);
   }
   return TOKEN_COUNT;
@@ -1681,15 +1669,24 @@ static bool scan_regex(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
 
 typedef char Keyword[sizeof("macCatalystApplicationExtension")];
 
-static bool read_keyword(TSLexer *l, Keyword word) {
+static bool pound_name_continuation(int32_t c) {
+  return c < 128 && c != '$' && word_continuation(c);
+}
+
+static bool read_pound_name(TSLexer *l, Keyword word) {
   unsigned length = 0;
-  while (word_continuation(l->lookahead)) {
-    if (length == sizeof(Keyword) - 1 || l->lookahead >= 128) return false;
+  while (
+    length < sizeof(Keyword) - 1 && pound_name_continuation(l->lookahead)
+  ) {
     word[length++] = (char)l->lookahead;
     advance(l);
   }
   word[length] = 0;
   return length != 0;
+}
+
+static bool read_keyword(TSLexer *l, Keyword word) {
+  return read_pound_name(l, word) && !word_continuation(l->lookahead);
 }
 
 static bool contains(const char *word, const char *const *words, size_t count) {
@@ -1795,15 +1792,15 @@ static bool member_name(TSLexer *l) {
   return l->lookahead == '`' || word_continuation(l->lookahead);
 }
 
-static enum Token pound_token(TSLexer *l, bool statement) {
+static enum Token pound_token(const char *word, bool statement) {
   static const char *const literals[] =
     {"column", "dsohandle", "file", "fileID", "filePath", "function", "line"};
   static const char *const builtins[] =
-    {"colorLiteral", "fileLiteral", "imageLiteral", "keyPath", "selector"};
-  Keyword word;
-  if (!read_keyword(l, word)) return MACRO_POUND;
+    {"colorLiteral", "fileLiteral", "imageLiteral", "keyPath"};
   if (diagnostic(word)) return DIAGNOSTIC_POUND;
   if (IN_LIST(word, builtins)) return BUILTIN_POUND;
+  if (!strcmp(word, "selector")) return SELECTOR_POUND;
+  if (!strcmp(word, "_hasSymbol")) return SYMBOL_POUND;
   if (IN_LIST(word, literals))
     return statement && !strcmp(word, "line") ? TOKEN_COUNT : LITERAL_POUND;
   return directive(word) ||
@@ -1811,10 +1808,6 @@ static enum Token pound_token(TSLexer *l, bool statement) {
       !strcmp(word, "unavailable")
     ? TOKEN_COUNT
     : MACRO_POUND;
-}
-
-static bool expands_macro(TSLexer *l) {
-  return member_name(l) && pound_token(l, false) == MACRO_POUND;
 }
 
 static bool take_word(TSLexer *l, const char *word) {
@@ -1881,6 +1874,36 @@ static bool skip_arrow(TSLexer *l) {
     (!comment_start(l) || skip_after_slash(l));
 }
 
+static bool raw_identifier(TSLexer *l, const bool *valid) {
+  l->mark_end(l);
+  bool dollar = take(l, '$');
+  bool nonspace = dollar;
+  bool keyword = valid[QUOTED_KEYWORD_OPEN] && !dollar;
+  bool projected = dollar && l->lookahead != '`';
+  bool only_operator =
+    !dollar && (op_name_head(l->lookahead) || l->lookahead == '.');
+  while (l->lookahead != '`') {
+    if (l->eof(l)) return false;
+    int32_t c = take_scalar(l);
+    if (c < 0x20 || c == 0x7f || c == '\\') return false;
+    if (c != ' ' && unicode_space(c)) return false;
+    nonspace |= !pattern_space(c);
+    keyword &= word_continuation(c);
+    only_operator &= op_tail(c) || c == '.';
+  }
+  advance(l);
+  bool call = false;
+  if (valid[CONDITION_PREFIX]) {
+    Layout layout = skip_layout(l, false);
+    call = !layout.newline && !layout.slash && l->lookahead == '(';
+  }
+  if (keyword && nonspace && (call || !valid[RAW_IDENTIFIER_OPEN]))
+    return emit(l, QUOTED_KEYWORD_OPEN);
+  if (call) return false;
+  enum Token t = projected ? RAW_PROJECTION_OPEN : RAW_IDENTIFIER_OPEN;
+  return valid[t] && nonspace && !only_operator && emit(l, t);
+}
+
 static bool yield_follows(TSLexer *l) {
   if (l->lookahead == 't' && (!take_word(l, "try") || !skip_gap(l)))
     return false;
@@ -1895,13 +1918,13 @@ item_or_yield_start(Scanner *s, TSLexer *l, const bool *valid, bool bound) {
   if (l->lookahead == (top ? '{' : '(')) return false;
   if (top && take(l, '#')) {
     Keyword word;
-    if (read_keyword(l, word) && ends_branch(word)) return false;
+    if (read_pound_name(l, word) && ends_branch(word)) return false;
   } else if (take(l, '/')) {
     if (comment_start(l)) return scan_comment(s, l, valid);
     if (!top) {
       if (!bound) {
         if (!set_trivia(s, AFTER_SPACE)) return false;
-      } else if (!bare_regex(l)) return false;
+      } else if (!bare_regex(l, true)) return false;
     }
   } else if (bound) {
     if (op_head(l->lookahead)) return false;
@@ -1916,6 +1939,7 @@ item_or_yield_start(Scanner *s, TSLexer *l, const bool *valid, bool bound) {
 
 static bool declaration_keyword(const char *word) {
   static const char *const keywords[] = {
+    "case",
     "class",
     "enum",
     "extension",
@@ -1937,73 +1961,60 @@ static bool declaration_keyword(const char *word) {
   return IN_LIST(word, keywords);
 }
 
-enum {
-  NO_MODIFIER,
-  ACCESS,
-  SETTER_ACCESS,
-  STORAGE,
-  OWNERSHIP,
-  ASYNC,
-  PREFIX,
-  INFIX,
-  POSTFIX,
-  SELF_ACCESS,
-  NONISOLATED,
-  ISOLATED,
-  DISTRIBUTED,
-  CONST
-};
+enum Modifier { NO_MODIFIER, ACCESS, STORAGE, ASYNC, CONST, OTHER_MODIFIER };
 
-static const char *const modifier_names[] = {
-  [STORAGE] = "static",
-  [OWNERSHIP] = "weak",
-  [ASYNC] = "async",
-  [PREFIX] = "prefix",
-  [INFIX] = "infix",
-  [POSTFIX] = "postfix",
-  [SELF_ACCESS] = "mutating",
-  [NONISOLATED] = "nonisolated",
-  [ISOLATED] = "isolated",
-  [DISTRIBUTED] = "distributed",
-  [CONST] = "_const",
-  "final",
-  "override",
-  "required",
-  "convenience",
-  "dynamic",
-  "optional",
-  "lazy",
-  "indirect",
-};
-
-static unsigned modifier(const char *word) {
+static enum Modifier modifier(const char *word) {
   static const char *const access[] =
     {"private", "fileprivate", "internal", "public", "package", "open"};
+  static const char *const others[] = {
+    "weak",
+    "unowned",
+    "mutating",
+    "nonmutating",
+    "borrowing",
+    "consuming",
+    "__consuming",
+    "nonisolated",
+    "distributed",
+    "final",
+    "override",
+    "required",
+    "convenience",
+    "dynamic",
+    "optional",
+    "lazy",
+    "indirect",
+    "isolated",
+    "prefix",
+    "postfix",
+    "infix",
+    "_compilerInitialized",
+    "_local"
+  };
   if (IN_LIST(word, access)) return ACCESS;
-  if (!strcmp(word, "class")) return STORAGE;
-  if (!strcmp(word, "unowned")) return OWNERSHIP;
-  static const char *const self_access[] =
-    {"nonmutating", "borrowing", "consuming", "__consuming"};
-  if (IN_LIST(word, self_access)) return SELF_ACCESS;
-  for (unsigned i = STORAGE; i < COUNT_OF(modifier_names); ++i)
-    if (word[0] == modifier_names[i][0] && !strcmp(word, modifier_names[i]))
-      return i;
-  return NO_MODIFIER;
+  if (!strcmp(word, "class") || !strcmp(word, "static")) return STORAGE;
+  if (!strcmp(word, "async")) return ASYNC;
+  if (!strcmp(word, "_const")) return CONST;
+  return IN_LIST(word, others) ? OTHER_MODIFIER : NO_MODIFIER;
 }
 
 typedef struct {
-  bool seen[COUNT_OF(modifier_names)];
+  bool seen[OTHER_MODIFIER + 1];
   unsigned count;
-  bool duplicate;
-  bool open_setter;
+  bool names_only;
   bool name;
-  bool attribute;
+  bool misplaced;
   bool class_keyword;
   bool macro;
   bool member;
 } Modifiers;
 
-static bool modifier_detail(TSLexer *l, unsigned kind, const char *name) {
+enum { MAX_TYPE_DEPTH = 256 };
+
+static bool skip_group(TSLexer *l, unsigned depth, int32_t close);
+
+static bool modifier_detail(TSLexer *l, enum Modifier kind, const char *name) {
+  if (!strcmp(name, "package")) return skip_group(l, MAX_TYPE_DEPTH, ')');
   Keyword detail;
   if (!skip_gap(l) || !read_keyword(l, detail)) return false;
   if (kind != ACCESS) {
@@ -2023,35 +2034,20 @@ static bool modifier_scope(
   const Modifiers *list,
   const char *word
 ) {
-  bool function = !strcmp(word, "func");
   bool initializer = !strcmp(word, "init");
   const bool *seen = list->seen;
-  if (list->attribute || list->duplicate) return false;
-  if (
-    !list->macro &&
-    ((seen[ASYNC] && strcmp(word, "let")) ||
-      (seen[ISOLATED] && strcmp(word, "deinit")) ||
-      (seen[SETTER_ACCESS] &&
-        strcmp(word, "var") &&
-        strcmp(word, "subscript")) ||
-      ((seen[PREFIX] || seen[POSTFIX] || seen[INFIX]) && !function) ||
-      (function &&
-        (seen[INFIX] ||
-          (seen[PREFIX] && seen[POSTFIX]) ||
-          (seen[NONISOLATED] && seen[DISTRIBUTED]))))
-  )
-    return false;
+  if (list->misplaced) return false;
+  if (seen[ASYNC] && (initializer || !strcmp(word, "func"))) return false;
   enum Token scope;
   if (seen[STORAGE] && !list->member) return false;
   if (valid[CLASS_MODIFIERS] && !initializer && strcmp(word, "deinit"))
     scope = CLASS_MODIFIERS;
-  else if (valid[MEMBER_MODIFIERS] && !list->class_keyword)
+  else if (valid[MEMBER_MODIFIERS] && (!list->class_keyword || list->macro))
     scope = MEMBER_MODIFIERS;
   else if (seen[STORAGE] && !list->macro) return false;
   else if (valid[ATTRIBUTED_FILE_MODIFIERS]) scope = ATTRIBUTED_FILE_MODIFIERS;
-  else if (valid[FILE_MODIFIERS] && !list->open_setter) scope = FILE_MODIFIERS;
-  else if (valid[LOCAL_MODIFIERS] && !seen[ACCESS] && !seen[SETTER_ACCESS])
-    scope = LOCAL_MODIFIERS;
+  else if (valid[FILE_MODIFIERS]) scope = FILE_MODIFIERS;
+  else if (valid[LOCAL_MODIFIERS] && !seen[ACCESS]) scope = LOCAL_MODIFIERS;
   else return false;
 
   if (seen[CONST] && !list->macro) {
@@ -2073,7 +2069,8 @@ static bool continues_operator(TSLexer *l, int32_t first) {
     } else advance(l);
     single = false;
   }
-  return (single && first == '?') || right_space(l);
+  if (single && first == '?') return true;
+  return take(l, ':') ? l->lookahead != ':' : right_space(l);
 }
 
 static bool unsafe_prefix(TSLexer *l) {
@@ -2093,20 +2090,9 @@ static bool unsafe_prefix(TSLexer *l) {
   if (first == '.' || op_head(first)) {
     if (!layout.separated) return false;
     advance(l);
-    if (first == '-' && l->lookahead == '>') return false;
     return !continues_operator(l, first) && emit(l, UNSAFE_PREFIX);
   }
-  Keyword word;
-  if (read_keyword(l, word)) {
-    if (!strcmp(word, "async")) return emit(l, AMBIGUOUS_UNSAFE);
-    if (
-      !strcmp(word, "in") ||
-      !strcmp(word, "throws") ||
-      !strcmp(word, "rethrows")
-    )
-      return false;
-  }
-  return emit(l, UNSAFE_PREFIX);
+  return !take_word(l, "in") && emit(l, UNSAFE_PREFIX);
 }
 
 static bool keyword_label(TSLexer *l, const char *word) {
@@ -2138,12 +2124,23 @@ static bool nonsending_detail(TSLexer *l) {
 }
 
 static bool nonsending_operand(TSLexer *l) {
-  if (!nonsending_detail(l) || !skip_gap(l)) return false;
+  Layout gap = skip_layout(l, false);
+  if (gap.newline || !nonsending_detail(l) || !skip_gap(l)) return false;
   return (one_of(l->lookahead, "([@") || skip_type_name(l)) &&
-    emit(l, BEFORE_TYPE_OPERAND);
+    emit(l, gap.separated ? UNEXPECTED : BEFORE_TYPE_OPERAND);
+}
+
+static bool unknown_default(TSLexer *l) {
+  return take(l, '@') &&
+    skip_gap(l) &&
+    take_word(l, "unknown") &&
+    skip_gap(l) &&
+    take_word(l, "default");
 }
 
 static bool actor_name(TSLexer *l) {
+  if (!skip_gap(l)) return false;
+  if (l->lookahead == '@') return !unknown_default(l);
   Keyword word;
   do
     if (!skip_gap(l) || !skip_name(l, word)) return false;
@@ -2160,43 +2157,48 @@ static bool introduces_name(TSLexer *l, const char *word) {
     !reserved(next);
 }
 
-static bool unknown_label(TSLexer *l) {
-  return take(l, '@') && skip_gap(l) && take_word(l, "unknown");
-}
-
 static bool read_modifiers(TSLexer *l, Keyword word, Modifiers *list) {
   static const char *const members[] = {"func", "let", "subscript", "var"};
-  static const char *const others[] =
-    {"associatedtype", "case", "deinit", "init"};
+  static const char *const others[] = {"associatedtype", "deinit", "init"};
   Modifiers before_class = {0};
-  for (unsigned kind; (kind = modifier(word));) {
-    if (take(l, '(')) {
-      if (!modifier_detail(l, kind, word)) return false;
-      if (kind == ACCESS) {
-        kind = SETTER_ACCESS;
-        if (!strcmp(word, "open")) {
-          list->name = !list->count;
-          list->open_setter = true;
-        }
+  bool class_last = false, package = false;
+  for (enum Modifier kind; (kind = modifier(word));) {
+    bool attached = l->lookahead == '(';
+    Layout layout = skip_layout(l, false);
+    if (layout.incomplete || layout.slash) return false;
+    package = !strcmp(word, "package");
+    if ((!layout.newline || package) && take(l, '(')) {
+      if (!modifier_detail(l, kind, word)) {
+        list->names_only = !attached && list->count;
+        return false;
       }
+      list->name |= !strcmp(word, "open");
+      package = false;
+      if (!skip_gap(l)) return false;
     }
-    if (!strcmp(word, "class")) {
-      if (list->class_keyword) return false;
+    class_last = !strcmp(word, "class");
+    if (class_last) {
       before_class = *list;
       list->class_keyword = true;
     }
-    list->duplicate |= list->seen[kind];
     list->seen[kind] = true;
-    if (++list->count > COUNT_OF(list->seen) - 1 + 2) return false;
-    if (!skip_gap(l)) return false;
-    list->attribute = l->lookahead == '@';
-    if (list->attribute) return !unknown_label(l);
+    list->count++;
+    list->misplaced = l->lookahead == '@';
+    if (list->misplaced) return !unknown_default(l);
     if (!read_keyword(l, word)) word[0] = 0;
   }
   if (!list->count) return false;
-  if (!strcmp(word, "case")) list->name = true;
-  list->macro = !*word && take(l, '#') && expands_macro(l);
-  if (list->class_keyword && list->macro) return false;
+  list->name |= package && !strcmp(word, "case");
+  if (!*word && take(l, '#')) {
+    Keyword name;
+    bool expansion = member_name(l);
+    read_pound_name(l, name);
+    list->misplaced =
+      diagnostic(name) || (directive(name) && !ends_branch(name));
+    if (list->misplaced) return true;
+    list->macro = expansion && pound_token(name, false) == MACRO_POUND;
+    if (class_last && list->macro) return false;
+  }
   list->member = list->macro || IN_LIST(word, members);
   if (list->class_keyword && !list->member) {
     *list = before_class;
@@ -2205,11 +2207,13 @@ static bool read_modifiers(TSLexer *l, Keyword word, Modifiers *list) {
       !declaration_keyword(word) &&
       !introduces_name(l, word);
   }
-  return list->member ||
+  bool declaration = list->member ||
     IN_LIST(word, others) ||
     (declaration_keyword(word) &&
       (list->count > 1 || strcmp(word, "operator"))) ||
     introduces_name(l, word);
+  list->names_only = !declaration && list->count > 1;
+  return declaration;
 }
 
 static bool modifier_list(TSLexer *l, const bool *valid, Keyword word) {
@@ -2230,10 +2234,11 @@ static bool type_starter(const char *word) {
   return type_name(word) || IN_LIST(word, starters);
 }
 
-static bool specifier_type_follows(TSLexer *l, bool tuple_start) {
+static bool specifier_type_follows(TSLexer *l, Layout gap, bool tuple_start) {
   Keyword word;
-  if (!skip_gap(l)) return false;
+  if (gap.slash || gap.incomplete) return false;
   if (tuple_start && name_start(l->lookahead)) return take_word(l, "inout");
+  if (take(l, '~')) return gap.separated && !continues_operator(l, '~');
   if (!word_start(l->lookahead)) return type_start(l->lookahead);
   return !read_keyword(l, word) || type_starter(word);
 }
@@ -2281,14 +2286,22 @@ read_type_specifiers(TSLexer *l, const bool *valid, unsigned first) {
   unsigned seen = 0;
   unsigned current = first;
   while (current) {
+    bool contextual = current != TYPE_INOUT || valid[OPERAND_SPECIFIERS];
     if (current == TYPE_NONSENDING) {
       if (l->lookahead != '(') break;
       if (!nonsending_detail(l)) return 0;
+      contextual = false;
     }
-    if (!skip_gap(l)) return 0;
+    Layout gap = skip_layout(l, false);
+    if (gap.slash || gap.incomplete) return 0;
     if (!type_start(l->lookahead)) break;
+    bool suppressed = take(l, '~');
+    if (
+      suppressed && contextual && (!gap.separated || continues_operator(l, '~'))
+    )
+      return 0;
     Keyword next;
-    bool named = name_start(l->lookahead);
+    bool named = !suppressed && name_start(l->lookahead);
     bool keyword = named && read_keyword(l, next);
     if (keyword && !type_starter(next)) break;
     if (current & TYPE_OWNERSHIP) {
@@ -2348,7 +2361,7 @@ scan_type_specifiers(TSLexer *l, const bool *valid, unsigned first) {
   return valid[PARAMETER_SPECIFIERS] && emit(l, PARAMETER_SPECIFIERS);
 }
 
-static bool word_prefix(TSLexer *l, const bool *valid) {
+static bool word_prefix(TSLexer *l, const bool *valid, bool known_names) {
   Keyword word;
   bool initial = l->lookahead >= 128;
   if (!read_keyword(l, word))
@@ -2358,10 +2371,12 @@ static bool word_prefix(TSLexer *l, const bool *valid) {
   if (valid[INHERITANCE_AT] && !strcmp(word, "nonisolated")) {
     if (!valid[INHERITANCE_SPECIFIERS] && !valid[BEFORE_CONST_TYPE])
       return emit(l, BEFORE_TYPE_MODIFIER);
-    if (l->lookahead != '(')
-      return skip_gap(l) &&
-        l->lookahead != '(' &&
+    if (l->lookahead != '(') {
+      Layout layout = skip_layout(l, false);
+      return !layout.slash &&
+        (layout.newline || l->lookahead != '(') &&
         emit(l, BEFORE_TYPE_MODIFIER);
+    }
   }
   if (
     valid[PARAMETER_SPECIFIERS] ||
@@ -2374,7 +2389,11 @@ static bool word_prefix(TSLexer *l, const bool *valid) {
     if (first) return scan_type_specifiers(l, valid, first);
   }
   if (valid[BEFORE_CONST_TYPE] && !strcmp(word, "_const")) {
-    return specifier_type_follows(l, valid[KEYWORD_LABEL]) &&
+    return specifier_type_follows(
+             l,
+             skip_layout(l, false),
+             valid[KEYWORD_LABEL]
+           ) &&
       emit(l, BEFORE_CONST_TYPE);
   }
   if (valid[SOME_NAME] && !valid[BEFORE_TYPE_MODIFIER] && !strcmp(word, "some"))
@@ -2393,7 +2412,7 @@ static bool word_prefix(TSLexer *l, const bool *valid) {
       return l->lookahead == '(' && emit(l, BEFORE_TYPE_MODIFIER);
   }
   if (valid[KEYWORD_LABEL]) return keyword_label(l, word);
-  return modifier_list(l, valid, word);
+  return !known_names && modifier_list(l, valid, word);
 }
 
 static bool declaration_modifiers(const bool *valid) {
@@ -2422,11 +2441,21 @@ static bool attribute_name(TSLexer *l, Keyword name, bool *escaped) {
 }
 
 static bool bare_attribute(const char *name) {
-  return !strcmp(name, "Sendable") || !strcmp(name, "concurrent");
+  static const char *const names[] = {
+    "Sendable",
+    "concurrent",
+    "noDerivative",
+    "_addressable",
+    "_local",
+    "_noMetadata"
+  };
+  return IN_LIST(name, names);
 }
 
 static bool attribute_at(TSLexer *l, const bool *valid) {
   static const char *const declaration_only[] = {
+    "const",
+    "constInitialized",
     "discardableResult",
     "dynamicCallable",
     "dynamicMemberLookup",
@@ -2444,9 +2473,11 @@ static bool attribute_at(TSLexer *l, const bool *valid) {
     "resultBuilder",
     "rethrows",
     "requires_stored_property_inits",
+    "safe",
     "testable",
     "UIApplicationMain",
     "usableFromInline",
+    "used",
     "warn_unqualified_access",
     "IBOutlet",
     "IBDesignable",
@@ -2454,8 +2485,11 @@ static bool attribute_at(TSLexer *l, const bool *valid) {
     "IBInspectable",
     "IBSegueAction"
   };
+  static const char *const declaration_arguments[] =
+    {"c", "implementation", "nonexhaustive", "section"};
+  static const char *const specifiers[] = {"__owned", "__shared", "sending"};
   static const char *const inherited[] =
-    {"unchecked", "retroactive", "nonisolated", "preconcurrency"};
+    {"unchecked", "retroactive", "nonisolated", "preconcurrency", "unsafe"};
   static const struct {
     const char *name;
     enum Token token;
@@ -2463,6 +2497,7 @@ static bool attribute_at(TSLexer *l, const bool *valid) {
     {"objc", OBJC_AT},
     {"inline", INLINE_AT},
     {"export", EXPORT_AT},
+    {"_effects", EFFECTS_AT},
     {"attached", ATTACHED_AT},
     {"freestanding", FREESTANDING_AT},
     {"available", AVAILABLE_AT},
@@ -2494,10 +2529,18 @@ static bool attribute_at(TSLexer *l, const bool *valid) {
   bool bare = bare_attribute(name);
   if (!layout.slash && !layout.incomplete && take(l, ':') && take(l, ':'))
     return !(bare && valid[CONVENTION_AT]) && emit(l, ATTRIBUTE_AT);
-  if (bare) return emit(l, BARE_ATTRIBUTE_AT);
+  if (bare && (valid[CONVENTION_AT] || !modifier(name)))
+    return emit(l, BARE_ATTRIBUTE_AT);
   if (!strcmp(name, "noescape")) return false;
-  if (!escaped && !strcmp(name, "sending"))
-    return !specifier_type_follows(l, false) && emit(l, ATTRIBUTE_AT);
+  if (!strcmp(name, "differentiable")) {
+    if (valid[DIFFERENTIABLE_AT]) return emit(l, DIFFERENTIABLE_AT);
+    bool type = take(l, '(') &&
+      skip_group(l, MAX_TYPE_DEPTH, ')') &&
+      !specifier_type_follows(l, skip_layout(l, false), false);
+    return emit(l, type ? BARE_ATTRIBUTE_AT : ATTRIBUTE_AT);
+  }
+  if (!escaped && IN_LIST(name, specifiers))
+    return !specifier_type_follows(l, layout, false) && emit(l, ATTRIBUTE_AT);
   if (!strcmp(name, "abi")) {
     enum Token token = valid[CLASS_MODIFIERS] ? CLASS_ABI_AT
       : valid[MEMBER_MODIFIERS]               ? MEMBER_ABI_AT
@@ -2512,15 +2555,19 @@ static bool attribute_at(TSLexer *l, const bool *valid) {
   }
   if (IN_LIST(name, inherited)) {
     if (valid[INHERITANCE_AT]) return emit(l, INHERITANCE_AT);
-    return !strcmp(name, "preconcurrency") &&
+    return (!strcmp(name, "preconcurrency") || !strcmp(name, "unsafe")) &&
       valid[DECLARATION_AT] &&
       emit(l, DECLARATION_AT);
   }
   if (IN_LIST(name, declaration_only))
     return valid[DECLARATION_AT] && emit(l, DECLARATION_AT);
+  if (IN_LIST(name, declaration_arguments)) {
+    if (!valid[DECLARATION_AT]) return finish(l, UNEXPECTED);
+    return !one_of(l->lookahead, "!&.<?") && emit(l, ATTRIBUTE_AT);
+  }
   if (!escaped && !strcmp(name, "unknown"))
     return !valid[DECLARATION_AT] && emit(l, ATTRIBUTE_AT);
-  unsigned kind = modifier(name);
+  enum Modifier kind = modifier(name);
   return (!kind || kind == STORAGE) && emit(l, ATTRIBUTE_AT);
 }
 
@@ -2534,8 +2581,6 @@ static bool closure_after_colon(TSLexer *l, const char *word) {
 static bool labels_closure(TSLexer *l, const char *word) {
   return skip_gap(l) && take(l, ':') && closure_after_colon(l, word);
 }
-
-enum { MAX_TYPE_DEPTH = 256 };
 
 typedef enum {
   NO_TYPE,
@@ -2609,14 +2654,15 @@ static bool read_group(
   Keyword end
 ) {
   if (!depth--) return false;
+  bool code = mode == CODE;
   while (!l->eof(l)) {
     if (mode == LINE_INTERPOLATION && eol(l->lookahead)) return false;
     if (take(l, close)) return true;
-    if (mode == CODE && l->lookahead == '}') return false;
+    if (code && l->lookahead == '}') return false;
     uint32_t hashes = take_all_hashes(l);
     int32_t c = l->lookahead;
     if (end && hashes == 1 && c == 'e') {
-      if (read_keyword(l, end) && directive(end)) return true;
+      if (read_pound_name(l, end) && directive(end)) return true;
       end[0] = 0;
     } else if (c == '"') {
       if (!skip_string(l, hashes, depth, false) && !end) return false;
@@ -2632,11 +2678,11 @@ static bool read_group(
         return false;
     } else if (!hashes) {
       advance(l);
-      int32_t nested = mode == CODE || c == '(' ? closing_bracket(c) : 0;
+      int32_t nested = code || c == '(' ? closing_bracket(c) : 0;
       if (!nested) continue;
       if (
         !read_group(l, depth, mode, nested, end) &&
-        (mode != CODE || l->lookahead != '}')
+        (!code || l->lookahead != '}')
       )
         return false;
       if (end && *end) return true;
@@ -2657,10 +2703,11 @@ static bool skip_condition(TSLexer *l) {
 }
 
 static bool member_branch(TSLexer *l) {
+  Keyword word;
   for (;;) {
     if (!skip_condition(l) || !skip_gap(l)) return false;
     if (!take(l, '#')) break;
-    if (!take_word(l, "if")) return false;
+    if (!read_pound_name(l, word) || strcmp(word, "if")) return false;
   }
   return take(l, '.') && skip_gap(l) && member_name(l);
 }
@@ -2670,16 +2717,19 @@ typedef struct {
   bool name;
   bool statement;
   bool conditional;
+  bool condition_name;
+  bool branch_end;
   bool closure_label;
   bool effect;
   bool member;
-  bool enum_case;
+  bool modifier_name;
 } LineStart;
 
-static LineStart line_start(TSLexer *l) {
+enum ModifierContext { CHECK_MODIFIERS, IN_MODIFIERS, MODIFIER_NAMES };
+
+static LineStart line_start(TSLexer *l, enum ModifierContext context) {
   static const char *const starters[] = {
     "break",
-    "case",
     "continue",
     "default",
     "defer",
@@ -2694,9 +2744,15 @@ static LineStart line_start(TSLexer *l) {
   LineStart start = {.statement = l->lookahead == '@'};
   Keyword next;
   if (take(l, '#')) {
-    if (read_keyword(l, next)) {
-      start.statement = directive(next) || diagnostic(next);
-      start.member = !strcmp(next, "if") && member_branch(l);
+    if (read_pound_name(l, next)) {
+      start.conditional = !strcmp(next, "if");
+      start.branch_end = ends_branch(next);
+      start.statement =
+        directive(next) || diagnostic(next) || !strcmp(next, "line");
+      if (start.conditional) {
+        start.condition_name = actor_name(l);
+        start.member = member_branch(l);
+      }
     }
     return start;
   }
@@ -2705,7 +2761,6 @@ static LineStart line_start(TSLexer *l) {
   if (!start.name) return start;
   start.conditional = !strcmp(word, "if") || !strcmp(word, "switch");
   start.statement = declaration_keyword(word) || IN_LIST(word, starters);
-  bool attached = l->lookahead == '(';
   Layout layout = skip_layout(l, false);
   if (layout.incomplete || layout.slash) return start;
   if (take(l, ':')) {
@@ -2714,7 +2769,8 @@ static LineStart line_start(TSLexer *l) {
     start.closure_label = closure_after_colon(l, word);
     return start;
   }
-  if (start.statement || (l->lookahead == '(' && !attached)) return start;
+  bool detached = layout.newline && strcmp(word, "package");
+  if (start.statement || (detached && l->lookahead == '(')) return start;
   if (!strcmp(word, "repeat")) start.statement = l->lookahead == '{';
   else if (!strcmp(word, "discard"))
     start.statement = !layout.newline &&
@@ -2722,11 +2778,17 @@ static LineStart line_start(TSLexer *l) {
       strcmp(next, "as") &&
       strcmp(next, "is");
   else if (modifier(word)) {
+    if (context != CHECK_MODIFIERS) {
+      start.modifier_name = context == MODIFIER_NAMES && layout.newline;
+      start.effect =
+        !strcmp(word, "async") && (skip_arrow(l) || take_word(l, "throws"));
+      return start;
+    }
     Modifiers list = {0};
     memcpy(next, word, sizeof(next));
     start.statement =
       read_modifiers(l, next, &list) ? !list.name : !strcmp(next, "operator");
-    start.enum_case = !strcmp(next, "case");
+    start.modifier_name = layout.newline && list.names_only;
     start.effect =
       !strcmp(word, "async") && (!strcmp(next, "throws") || skip_arrow(l));
   } else start.statement = introduces_name(l, word);
@@ -2746,12 +2808,11 @@ static bool follows_specialization(TSLexer *l) {
     return operator_ends(l) && (comment_start(l) || right_space(l));
   if (one_of(c, ")]{},;:") || (!layout.separated && (c == '!' || c == '?')))
     return true;
-  LineStart start = line_start(l);
+  LineStart start = line_start(l, CHECK_MODIFIERS);
   if (!layout.newline)
     return !strcmp(start.word, "case") || !strcmp(start.word, "default");
-  return start.statement ||
+  return (start.statement && !start.branch_end) ||
     start.conditional ||
-    start.enum_case ||
     IN_LIST(start.word, members);
 }
 
@@ -2764,6 +2825,8 @@ enum {
   PREVIOUS_VERSION = 32,
   ATTRIBUTE_LIST = 64,
   ITEM_LIST = 128,
+  CASE_LIST = 256,
+  LIST_END = 512,
 };
 
 static const unsigned swift_version[] = {6, 4, 4};
@@ -2836,8 +2899,9 @@ static bool bit_width(TSLexer *l) {
   return quoted ? take(l, '`') : !word_continuation(l->lookahead);
 }
 
-static bool availability_platform(TSLexer *l) {
+static bool known_platform(const char *name) {
   static const char *const platforms[] = {
+    "anyAppleOS",
     "iOS",
     "iOSApplicationExtension",
     "macOS",
@@ -2858,16 +2922,43 @@ static bool availability_platform(TSLexer *l) {
     "FreeBSD",
     "OpenBSD"
   };
+  return IN_LIST(name, platforms);
+}
+
+static bool standalone_version(const char *name) {
+  return !strcmp(name, "swift") ||
+    !strcmp(name, "Swift") ||
+    !strcmp(name, "_PackageDescription");
+}
+
+static bool condition_platform(TSLexer *l) {
   Keyword name;
   bool escaped;
-  if (
-    !read_name(l, name, &escaped) ||
-    !strcmp(name, "swift") ||
-    !strcmp(name, "_PackageDescription") ||
-    !strcmp(name, "Swift")
-  )
-    return false;
-  return !IN_LIST(name, platforms) || (skip_gap(l) && decimal(l->lookahead));
+  return read_name(l, name, &escaped) &&
+    !standalone_version(name) &&
+    (!known_platform(name) || (skip_gap(l) && decimal(l->lookahead)));
+}
+
+static bool unknown_platforms(TSLexer *l) {
+  bool versioned = false;
+  if (!take(l, '(')) return false;
+  do {
+    Keyword name;
+    bool escaped;
+    if (
+      !skip_gap(l) ||
+      !read_name(l, name, &escaped) ||
+      standalone_version(name) ||
+      known_platform(name) ||
+      !skip_gap(l)
+    )
+      return false;
+    versioned |= decimal(l->lookahead);
+    if (!versioned) return false;
+    while (decimal(l->lookahead) || l->lookahead == '.') advance(l);
+    if (!skip_gap(l)) return false;
+  } while (take(l, ','));
+  return l->lookahead == ')';
 }
 
 static bool argument_version(TSLexer *l, bool labeled) {
@@ -3062,28 +3153,16 @@ static bool attribute_branch(const Scanner *s) {
 }
 
 static bool declaration_start(TSLexer *l) {
-  static const char *const accessors[] = {
-    "_modify",
-    "_read",
-    "borrow",
-    "didSet",
-    "get",
-    "init",
-    "mutate",
-    "set",
-    "unsafeAddress",
-    "unsafeMutableAddress",
-    "willSet"
-  };
   if (l->eof(l)) return true;
   Keyword word;
   Modifiers list = {0};
   if (!read_keyword(l, word) || !strcmp(word, "precedencegroup")) return false;
-  if (declaration_keyword(word) || introduces_name(l, word)) return true;
-  return read_modifiers(l, word, &list) ? !list.name : IN_LIST(word, accessors);
+  return declaration_keyword(word) ||
+    introduces_name(l, word) ||
+    (read_modifiers(l, word, &list) && !list.name);
 }
 
-static unsigned conditional_list(TSLexer *l, bool *cases) {
+static unsigned conditional_list(TSLexer *l) {
   unsigned depth = 1, list = ITEM_LIST;
   bool attribute = false, first = true;
   Layout after = {0};
@@ -3099,12 +3178,12 @@ static unsigned conditional_list(TSLexer *l, bool *cases) {
       if (after.incomplete) return list;
       if (!*word) continue;
     } else if (!take(l, '#')) {
-      if (!depth) return declaration_start(l) ? ATTRIBUTE_LIST : list;
-      *cases = first &&
+      if (!depth) return list | LIST_END;
+      bool cases = first &&
         read_keyword(l, word) &&
         (!strcmp(word, "case") || !strcmp(word, "default"));
-      return list;
-    } else if (l->lookahead != '`' && !read_keyword(l, word)) return list;
+      return cases ? list | CASE_LIST : list;
+    } else if (l->lookahead != '`' && !read_pound_name(l, word)) return list;
     first &= !attribute && strcmp(word, "endif");
     if (!strcmp(word, "if") || (depth && !strcmp(word, "elseif"))) {
       if (!strcmp(word, "if") && !depth++) attribute = false;
@@ -3136,11 +3215,9 @@ directive_end(Scanner *s, TSLexer *l, const bool *valid, enum Token end) {
   const unsigned lists = ATTRIBUTE_LIST | ITEM_LIST;
   if (end != ENDIF_END && s->levels && !(s->branches[s->levels - 1] & lists)) {
     unsigned outer = s->levels > 1 ? s->branches[s->levels - 2] : 0;
-    bool cases = false;
-    unsigned list =
-      outer & ATTRIBUTE_LIST ? outer & lists : conditional_list(l, &cases);
-    s->branches[s->levels - 1] |= (uint8_t)list;
-    if (cases && valid[CASE_DIRECTIVE_END]) end = CASE_DIRECTIVE_END;
+    unsigned list = outer & ATTRIBUTE_LIST ? outer : conditional_list(l);
+    if (list & LIST_END && declaration_start(l)) list = ATTRIBUTE_LIST;
+    s->branches[s->levels - 1] |= (uint8_t)(list & lists);
   }
   return valid[end] && emit(l, end);
 }
@@ -3249,7 +3326,7 @@ static bool inactive_code(Scanner *s, TSLexer *source, const bool *valid) {
       }
     } else if (hashes) {
       Keyword word;
-      if (read_keyword(l, word)) {
+      if (read_pound_name(l, word)) {
         bool end = !strcmp(word, "endif");
         if (!strcmp(word, "if")) ++depth;
         else if (depth) depth -= end;
@@ -3295,8 +3372,10 @@ static TypeEnd skip_generic_argument(TSLexer *l, unsigned depth) {
   if (!take(l, '-') && !decimal(l->lookahead)) return skip_type(l, depth);
   if (!decimal(l->lookahead)) return NO_TYPE;
   skip_word(l);
-  if (!skip_gap(l)) return NO_TYPE;
-  return l->lookahead == 'o' && take_word(l, "of") ? COUNT_TYPE : PLAIN_TYPE;
+  Layout layout = skip_layout(l, false);
+  if (layout.slash || layout.incomplete) return NO_TYPE;
+  if (layout.newline || l->lookahead != 'o') return PLAIN_TYPE;
+  return take_word(l, "of") ? COUNT_TYPE : NO_TYPE;
 }
 
 static bool
@@ -3312,15 +3391,27 @@ skip_generic_arguments(TSLexer *l, unsigned depth, bool after_slash) {
   return take(l, '>');
 }
 
+static const char *const type_operators[] = {"any", "each", "some"};
+
+static bool skip_type_operand(TSLexer *l, unsigned depth) {
+  if (!skip_gap(l)) return false;
+  bool suppressed = take(l, '~');
+  int32_t open = l->lookahead;
+  if (suppressed || !one_of(open, "([")) return skip_type_name(l);
+  advance(l);
+  return skip_group(l, depth, closing_bracket(open));
+}
+
 static Layout
 read_attribute(TSLexer *l, unsigned depth, bool type, Keyword end) {
   const Layout none = {.incomplete = true};
   Layout layout;
   Keyword word;
-  if (type && l->lookahead == '`') {
-    bool escaped;
+  bool escaped = l->lookahead == '`';
+  if (type && escaped) {
     if (!attribute_name(l, word, &escaped)) return none;
   } else if (!skip_name(l, word) || reserved(word)) return none;
+  bool operand = !escaped && IN_LIST(word, type_operators);
   bool bare = type &&
     (bare_attribute(word) ||
       !strcmp(word, "autoclosure") ||
@@ -3328,14 +3419,22 @@ read_attribute(TSLexer *l, unsigned depth, bool type, Keyword end) {
   for (;;) {
     layout = skip_layout(l, false);
     if (layout.incomplete || layout.slash) return none;
-    if (take(l, '<')) {
+    if (operand || take(l, '&')) {
+      if (!skip_type_operand(l, depth)) return none;
+      operand = false;
+    } else if (take(l, '<')) {
       if (!skip_generic_arguments(l, depth, false)) return none;
     } else if (take(l, ':')) {
       if (!take(l, ':') || !skip_gap(l) || !skip_type_name(l)) return none;
     } else if (take(l, '.')) {
+      if (take(l, '.')) {
+        if (!take(l, '.')) return none;
+        layout.separated = false;
+        break;
+      }
       if (!skip_gap(l) || !skip_type_name(l)) return none;
     } else if (layout.separated) return layout;
-    else break;
+    else if (!take(l, '?') && !take(l, '!')) break;
     bare = false;
   }
   layout.incomplete =
@@ -3402,7 +3501,7 @@ finish_type(TSLexer *l, unsigned depth, bool named, bool separated) {
       default:
         if (!word_start(l->lookahead)) return PLAIN_TYPE;
         if (!read_keyword(l, word)) return NO_TYPE;
-        if (!strcmp(word, "of")) return COUNT_TYPE;
+        if (!strcmp(word, "of")) return layout.newline ? NO_TYPE : COUNT_TYPE;
         if (!skip_effect(l, word, depth)) return NO_TYPE;
         named = false;
         separated = true;
@@ -3412,7 +3511,6 @@ finish_type(TSLexer *l, unsigned depth, bool named, bool separated) {
 
 static const char *const type_specifiers[] =
   {"inout", "nonisolated", "repeat", "sending"};
-static const char *const type_operators[] = {"any", "each", "some"};
 
 static TypeEnd
 finish_name(TSLexer *l, const char *word, unsigned depth, bool separated) {
@@ -3557,7 +3655,10 @@ static Chain skip_chain(TSLexer *l, bool expect_member) {
     } else if (!chain.layout.newline && one_of(first, "([")) {
       advance(l);
       if (!skip_group(l, MAX_TYPE_DEPTH, closing_bracket(first))) return chain;
-    } else if (chain.layout.separated || (!take(l, '?') && !take(l, '!'))) {
+    } else if (
+      (chain.layout.separated && !chain.layout.bound) ||
+      (!take(l, '?') && !take(l, '!'))
+    ) {
       if (op_head(first)) {
         advance(l);
         chain.end = first;
@@ -3572,12 +3673,19 @@ static bool key_path_separator_follows(TSLexer *l, bool expect_member) {
   Chain chain = skip_chain(l, expect_member);
   return chain.end == '.' &&
     (l->lookahead == '[' ||
-      (!chain.specialized && one_of(l->lookahead, ".?!")));
+      (!chain.specialized && (l->lookahead == '.' || !operator_ends(l))));
 }
 
 static bool operator_follows_address(TSLexer *l) {
   Keyword word;
-  skip_name(l, word);
+  uint32_t hashes = take_all_hashes(l);
+  if (l->lookahead == '"') {
+    if (!skip_string(l, hashes, MAX_TYPE_DEPTH, false)) return false;
+  } else if (decimal(l->lookahead)) skip_word(l);
+  else {
+    take(l, '\\');
+    skip_name(l, word);
+  }
   Chain chain = skip_chain(l, false);
   while (!chain.end && take(l, '{') && skip_group(l, MAX_TYPE_DEPTH, '}'))
     chain = skip_chain(l, false);
@@ -3645,8 +3753,7 @@ static bool function_type_operand(TSLexer *l) {
   return skip_arrow(l) && emit(l, BEFORE_TYPE_OPERAND);
 }
 
-static bool names_open(TSLexer *l) {
-  l->mark_end(l);
+static bool argument_labels_follow(TSLexer *l) {
   if (!skip_gap(l)) return false;
   do {
     Keyword word;
@@ -3659,7 +3766,39 @@ static bool names_open(TSLexer *l) {
     )
       return false;
   } while (l->lookahead != ')');
-  return emit(l, NAMES_OPEN);
+  return true;
+}
+
+static bool selector_follows(TSLexer *l) {
+  Keyword word;
+  bool labeled = skip_gap(l) &&
+    skip_name(l, word) &&
+    skip_gap(l) &&
+    take(l, ':') &&
+    l->lookahead != ':';
+  return !labeled || !strcmp(word, "getter") || !strcmp(word, "setter");
+}
+
+static bool object_path_follows(TSLexer *l) {
+  Keyword word;
+  for (bool base = true; skip_gap(l) && skip_name(l, word); base = false) {
+    bool self = !strcmp(word, "self") || !strcmp(word, "Self");
+    if (base && !self && reserved(word)) return false;
+    Layout layout = skip_layout(l, false);
+    if (take(l, '(')) {
+      if (!argument_labels_follow(l) || !take(l, ')')) return false;
+      layout = skip_layout(l, false);
+    }
+    if (!take(l, '.')) return l->lookahead == ')';
+    if (layout.separated != operator_space(l->lookahead)) return false;
+  }
+  return false;
+}
+
+static bool builtin_arguments_follow(TSLexer *l, const char *word) {
+  if (!skip_gap(l) || !take(l, '(')) return false;
+  if (!strcmp(word, "selector")) return selector_follows(l);
+  return strcmp(word, "keyPath") || object_path_follows(l);
 }
 
 static bool initial_accessor_follows(TSLexer *l) {
@@ -3689,17 +3828,30 @@ static bool operator_continues(
     bool right = right_space(l);
     return (generic_arguments_follow(l, false) && valid[SPECIALIZE]) || right;
   }
-  if (first == '.' && l->lookahead != '.' && operator_ends(l))
-    return valid[MEMBER_DOT] ||
+  if (first == '.' && l->lookahead != '.' && operator_ends(l)) {
+    bool right = comment_start(l) || operator_space(l->lookahead);
+    return (valid[IMPORT_DOT] && bound != right) ||
+      valid[MEMBER_DOT] ||
       valid[KEY_PATH_ROOT_DOT] ||
       valid[STRING_OPEN] ||
       valid[TYPE_QUESTION];
-  if (first == '-' && take(l, '>') && !op_tail(l->lookahead)) return true;
+  }
+  if (first == '-' && take(l, '>') && operator_ends(l)) return true;
+  if (
+    valid[TYPE_QUESTION] &&
+    first == '.' &&
+    take(l, '.') &&
+    take(l, '.') &&
+    l->lookahead != '.' &&
+    !op_tail(l->lookahead)
+  )
+    return true;
   return (operand || one_of(first, "&=")) &&
     (bound || continues_operator(l, first));
 }
 
-static bool scan_line(TSLexer *l, const bool *valid) {
+static bool
+scan_line(Scanner *s, TSLexer *l, const bool *valid, bool known_names) {
   static const char *const continuations[] =
     {"as", "catch", "else", "is", "rethrows", "throws", "where"};
   bool recovery = recovering(valid);
@@ -3709,15 +3861,14 @@ static bool scan_line(TSLexer *l, const bool *valid) {
   if (!recovery && block) return emit(l, CONTINUATION);
   bool operand = valid[POSTFIX_OPERATOR] ||
     valid[ATTACHED_QUESTION] ||
-    valid[BEFORE_ROOT_SUBSCRIPT] ||
+    valid[BEFORE_SUBSCRIPT] ||
     valid[CONDITION_INFIX];
   bool count = valid[INLINE_OF] || valid[INTEGER_OF];
-  bool observable =
-    valid[INFIX_OPERATOR] || valid[BEFORE_INITIALIZED] || valid[NONMEMBER_OPEN];
   bool decides = valid[LINE_BREAK] ||
     operand ||
-    observable ||
     count ||
+    valid[INFIX_OPERATOR] ||
+    valid[BEFORE_INITIALIZED] ||
     valid[OWNERSHIP_OPERAND] ||
     valid[BEFORE_IF] ||
     valid[BEFORE_BODY] ||
@@ -3741,7 +3892,12 @@ static bool scan_line(TSLexer *l, const bool *valid) {
       operand || valid[INFIX_OPERATOR],
       layout.bound
     );
-  } else start = line_start(l);
+  } else {
+    enum ModifierContext context = valid[CONST_MODIFIER] ? IN_MODIFIERS
+      : known_names                                      ? MODIFIER_NAMES
+                                                         : CHECK_MODIFIERS;
+    start = line_start(l, context);
+  }
   const char *word = start.word;
   if (!recovery && valid[LINE_BREAK] && valid[STRING_OPEN] && !operand) {
     bool statement =
@@ -3754,14 +3910,20 @@ static bool scan_line(TSLexer *l, const bool *valid) {
     bool specifier = valid[CONVENTION_AT] && valid[TYPE_QUESTION];
     if (specifier && (first == '(' || first == '[' || first == '@'))
       return emit(l, CONTINUATION);
-    if (valid[BEFORE_IF] && first == '#')
-      return emit(l, start.member ? BEFORE_IF : end);
-    if (first == '{') {
+    if (first == '#' && start.conditional) {
       if (
+        valid[BEFORE_NAME] && valid[BEFORE_DECLARATION] && start.condition_name
+      )
+        return emit(l, BEFORE_DECLARATION);
+      if (valid[BEFORE_IF] && start.member) return emit(l, BEFORE_IF);
+    }
+    if (first == '{') {
+      bool closure = valid[BEFORE_SIGNATURE] && !valid[STRING_OPEN];
+      if (
+        valid[ACCESSOR_OPEN] ||
         valid[BEFORE_CONTROL_BODY] ||
         valid[BEFORE_MACRO_CLOSURE] ||
-        (observable && accessor) ||
-        (valid[BEFORE_SIGNATURE] && !valid[STRING_OPEN])
+        (accessor ? valid[BEFORE_INITIALIZED] : closure)
       )
         return emit(l, CONTINUATION);
       return emit(l, valid[BEFORE_BODY] ? BEFORE_BODY : LINE_BREAK);
@@ -3769,7 +3931,7 @@ static bool scan_line(TSLexer *l, const bool *valid) {
     if (valid[THROWS_OPEN] && first == '(') return emit(l, CONTINUATION);
     if (operand && (first == '(' || first == '[')) return emit(l, LINE_BREAK);
     if (valid[BEFORE_DECLARATION] && first == '@')
-      return emit(l, unknown_label(l) ? end : BEFORE_DECLARATION);
+      return emit(l, unknown_default(l) ? end : BEFORE_DECLARATION);
     if (start.name) {
       if (specifier && (type_name(word) || !strcmp(word, "_")))
         return emit(l, CONTINUATION);
@@ -3787,13 +3949,19 @@ static bool scan_line(TSLexer *l, const bool *valid) {
         return emit(l, BEFORE_EFFECTS);
       if (
         IN_LIST(word, continuations) ||
-        ((valid[CLOSURE_LABEL] || valid[BEFORE_MACRO_LABEL]) &&
-          start.closure_label) ||
+        (valid[BEFORE_CLOSURE_LABEL] && start.closure_label) ||
         start.effect
       )
         return emit(l, CONTINUATION);
     }
   }
+  if (
+    !recovery &&
+    start.modifier_name &&
+    end == LINE_BREAK &&
+    s->trivia == NO_TRIVIA
+  )
+    set_trivia(s, BEFORE_MODIFIER_NAME);
   bool separator = first == ';' || first == ':' || first == ',';
   return emit(l, separator ? CONTINUATION : end);
 }
@@ -3814,7 +3982,7 @@ static bool decide_operator(Scanner *s, TSLexer *l, Trivia decision) {
 }
 
 static bool decide_regex(Scanner *s, TSLexer *l) {
-  Trivia regex = bare_regex(l);
+  Trivia regex = bare_regex(l, false);
   return decide_operator(s, l, regex ? regex : WHOLE_OPERATOR);
 }
 
@@ -3888,7 +4056,16 @@ static bool trailing_closure_precedes_body(TSLexer *l) {
   advance(l);
   Layout layout = read_layout(l, false, true);
   if (layout.newline || layout.incomplete) return false;
-  if (!layout.slash && take_word(l, "case")) return false;
+  if (!layout.slash) {
+    bool attributed = l->lookahead == '@';
+    Keyword word;
+    if (
+      skip_attributes(l) &&
+      read_keyword(l, word) &&
+      (initial_accessor(word) || (!attributed && !strcmp(word, "case")))
+    )
+      return false;
+  }
   return closure_continues(l);
 }
 
@@ -3922,7 +4099,10 @@ static bool chain_follows(TSLexer *l, bool before_body) {
   if (layout.incomplete || layout.slash) return false;
   if (one_of(l->lookahead, "([")) return !layout.newline;
   if (take(l, '{')) return !before_body || closure_continues(l);
-  if (take(l, '#')) return take_word(l, "if") && member_branch(l);
+  if (take(l, '#')) {
+    Keyword word;
+    return read_pound_name(l, word) && !strcmp(word, "if") && member_branch(l);
+  }
   return take(l, '.') && l->lookahead != '.' && operator_ends(l);
 }
 
@@ -3952,6 +4132,13 @@ scan_dot(TSLexer *l, const bool *valid, bool left_space, bool separated) {
   return (valid[MEMBER_DOT] || valid[KEY_PATH_ROOT_DOT]) &&
     (left_space || !right) &&
     emit(l, member_dot(l, valid, false));
+}
+
+static bool effect_follows(TSLexer *l) {
+  Keyword word;
+  Layout layout = skip_layout(l, false);
+  return read_keyword(l, word) &&
+    (!strcmp(word, "async") || (!layout.newline && !strcmp(word, "await")));
 }
 
 static bool scan_operator(
@@ -3994,7 +4181,12 @@ static bool scan_operator(
     return finish(l, SPECIALIZE_END);
   bool question = first == '?';
   bool name = valid[OPERATOR_NAME] || valid[PREFIX_NAME] || valid[POSTFIX_NAME];
-  if (!left_space && (question || first == '!') && !name) {
+  bool mark = !left_space && (question || first == '!');
+  if (mark && name && !valid[REGEX_OPEN] && !valid[RAW_PROJECTION_OPEN]) {
+    if (question || valid[POSTFIX_NAME]) return false;
+    return finish(l, valid[OPERATOR_NAME] ? OPERATOR_NAME : PREFIX_NAME);
+  }
+  if (mark && !name) {
     if (
       valid[ATTACHED_QUESTION] &&
       !valid[ATTACHED_EXCLAMATION] &&
@@ -4024,11 +4216,12 @@ static bool scan_operator(
     if (op_tail(l->lookahead) || l->lookahead == '.') return decide_regex(s, l);
     l->mark_end(l);
     bool right = right_space(l);
-    Trivia regex = bare_regex(l);
+    Trivia regex = bare_regex(l, false);
     if (regex) return open_bare_regex(s, l, regex);
     return emit_operator(l, valid, true, right);
   }
   bool arrow = first == '-' && l->lookahead == '>';
+  bool range = first == '.' && l->lookahead == '.';
   bool comment = false;
   int32_t last = first;
   unsigned length = 1;
@@ -4058,7 +4251,13 @@ static bool scan_operator(
       );
   }
   if (!comment) l->mark_end(l);
-  if (arrow && length == 2) return valid[ARROW] && emit(l, ARROW);
+  if (arrow && length == 2) {
+    if (valid[ARROW]) return emit(l, ARROW);
+    return valid[FUNCTION_ARROW] &&
+      !effect_follows(l) &&
+      emit(l, FUNCTION_ARROW);
+  }
+  if (range && length == 3 && last == '.' && valid[TYPE_QUESTION]) return false;
   bool single = length == 1;
   bool reserved = single && (first == '=' || first == '.' || question);
   bool argument = valid[REGEX_OPEN] && !recovering(valid);
@@ -4083,16 +4282,17 @@ static bool scan_operator(
     left_space == right;
   if (valid[UNCHECKED_INFIX] && logical) return emit(l, UNCHECKED_INFIX);
   if (valid[CONDITION_INFIX]) {
-    bool ends = valid[DIRECTIVE_END] || valid[CASE_DIRECTIVE_END];
-    if (!logical || (ends && skip_layout(l, comment).newline)) return false;
+    if (!logical || (valid[DIRECTIVE_END] && skip_layout(l, comment).newline))
+      return false;
     if (s->unchecked_bytes && ++s->operand / 8 >= s->unchecked_bytes)
       clear_unchecked(s);
     return emit(l, CONDITION_INFIX);
   }
   if (valid[CONDITION_PREFIX]) {
-    bool matches = decimal(l->lookahead)
-      ? (single && first == '<') || (length == 2 && first == '>' && last == '=')
-      : single && first == '!' && !right;
+    bool matches = !decimal(l->lookahead) ? single && first == '!' && !right
+      : valid[STRING_OPEN]                ? single && one_of(first, "+-")
+                                          : (single && first == '<') ||
+        (length == 2 && first == '>' && last == '=');
     return matches && emit(l, CONDITION_PREFIX);
   }
   if (
@@ -4154,21 +4354,41 @@ static bool missing_binding_keyword(TSLexer *l) {
   return binding_pattern(l, MAX_TYPE_DEPTH) && take(l, '=') && operator_ends(l);
 }
 
-static bool operand_follows_keyword(TSLexer *l, bool control) {
-  bool separated = false;
+static bool declaration_follows(TSLexer *l) {
+  Keyword word;
+  Modifiers list = {0};
+  return skip_attributes(l) &&
+    read_keyword(l, word) &&
+    (introduces_name(l, word) ||
+      (read_modifiers(l, word, &list) && !list.name));
+}
+
+static bool operand_follows(TSLexer *l, enum Token keyword) {
+  bool separated = false, same_line = true;
   while (!l->eof(l) && space(l->lookahead)) {
     separated = operator_space(l->lookahead);
+    same_line &= !eol(l->lookahead);
     advance(l);
   }
   if (take(l, '/')) {
-    if (!comment_start(l)) return separated || bare_regex(l);
-    if (skip_layout(l, true).slash) return true;
+    if (!comment_start(l)) return separated || bare_regex(l, true);
+    Layout layout = skip_layout(l, true);
+    if (layout.slash) return true;
     separated = true;
+    same_line &= !layout.newline;
   }
-  if (l->lookahead == ':' || (control && l->lookahead == '{')) return false;
-  if (separated) return true;
+  if (l->lookahead == ':') return false;
+  if (l->lookahead == '{' && keyword == AFTER_CONTROL_KEYWORD) return false;
+  if (separated || l->lookahead == '@')
+    return keyword != AFTER_TRANSFER || !same_line || !declaration_follows(l);
   if (l->lookahead == '.') return touches_member(l);
   return !op_head(l->lookahead);
+}
+
+static bool constraint_start(TSLexer *l) {
+  Keyword word;
+  return l->lookahead == '~' ||
+    (skip_name(l, word) && strcmp(word, "_") && strcmp(word, "Self"));
 }
 
 static bool payload_start(TSLexer *l) {
@@ -4185,27 +4405,46 @@ static bool payload_start(TSLexer *l) {
   return emit(l, PAYLOAD_START);
 }
 
-static bool property_open(TSLexer *l, enum Token token) {
-  l->mark_end(l);
-  Layout layout = skip_layout(l, false);
-  if (layout.incomplete) return false;
-  if (layout.slash) return emit(l, token);
-  Keyword word;
-  if (!skip_attributes(l) || !read_keyword(l, word)) return emit(l, token);
-  if (!strcmp(word, "willSet") || !strcmp(word, "didSet")) return false;
-  if (
-    token == NONMEMBER_OPEN &&
-    (!strcmp(word, "borrow") || !strcmp(word, "mutate"))
-  )
+static bool accessor_follows(TSLexer *l, Keyword word) {
+  static const char *const modifiers[] =
+    {"__consuming", "borrowing", "consuming", "mutating", "nonmutating"};
+  static const char *const accessors[] = {
+    "_modify",
+    "_read",
+    "borrow",
+    "didSet",
+    "get",
+    "init",
+    "mutate",
+    "set",
+    "unsafeAddress",
+    "unsafeMutableAddress",
+    "willSet",
+    "yielding"
+  };
+  if (!skip_gap(l) || !skip_attributes(l)) return false;
+  if (take(l, '#')) {
+    if (!read_pound_name(l, word) || strcmp(word, "if")) return false;
+    if (!skip_condition(l) || !(conditional_list(l) & LIST_END)) return false;
+  }
+  if (!read_keyword(l, word)) return false;
+  if (IN_LIST(word, modifiers) && (!skip_gap(l) || !read_keyword(l, word)))
     return false;
-  return emit(l, token);
+  return IN_LIST(word, accessors);
+}
+
+static bool property_open(TSLexer *l) {
+  advance(l);
+  l->mark_end(l);
+  Keyword word;
+  if (!accessor_follows(l, word)) return emit(l, GETTER_OPEN);
+  return strcmp(word, "willSet") &&
+    strcmp(word, "didSet") &&
+    emit(l, ACCESSOR_OPEN);
 }
 
 static bool scan_brace(TSLexer *l, const bool *valid) {
-  if (recovering(valid)) {
-    advance(l);
-    return property_open(l, SUBSCRIPT_OPEN);
-  }
+  if (valid[ACCESSOR_OPEN]) return property_open(l);
   if (valid[BEFORE_MACRO_CLOSURE]) return emit(l, BEFORE_MACRO_CLOSURE);
   if (valid[BEFORE_CONTROL_BODY]) {
     bool trailing = trailing_closure_precedes_body(l);
@@ -4217,15 +4456,13 @@ static bool scan_brace(TSLexer *l, const bool *valid) {
   }
   advance(l);
   bool closure = valid[BEFORE_SIGNATURE];
-  if (!closure && (valid[SUBSCRIPT_OPEN] || valid[NONMEMBER_OPEN]))
-    return property_open(
-      l,
-      valid[SUBSCRIPT_OPEN] ? SUBSCRIPT_OPEN : NONMEMBER_OPEN
-    );
   bool accessor = false;
   bool signature = closure_signature_follows(l, &accessor);
+  bool after_unsafe = valid[STRING_OPEN] && in_expression(valid);
+  accessor &= !after_unsafe;
   if (valid[BEFORE_INITIALIZED] && (!closure || accessor))
     return emit(l, BEFORE_INITIALIZED);
+  if (accessor && in_expression(valid)) return emit(l, UNEXPECTED);
   return closure && signature && emit(l, BEFORE_SIGNATURE);
 }
 
@@ -4242,6 +4479,27 @@ static bool number_prefix(TSLexer *l, const bool *valid) {
     valid[BEFORE_VERSION] &&
     argument_version(l, false) &&
     emit(l, BEFORE_VERSION);
+}
+
+static bool scan_pound(TSLexer *l, const bool *valid) {
+  bool starts = valid[MACRO_POUND] || valid[DIAGNOSTIC_POUND];
+  if (starts) l->mark_end(l);
+  Keyword word;
+  read_pound_name(l, word);
+  if (!strcmp(word, "if") && (valid[CASE_IF_KEYWORD] || !starts)) {
+    if (valid[CASE_IF_KEYWORD]) l->mark_end(l);
+    bool cases = skip_condition(l) && conditional_list(l) & CASE_LIST;
+    return cases == valid[CASE_IF_KEYWORD] &&
+      emit(l, cases ? CASE_IF_KEYWORD : UNEXPECTED);
+  }
+  enum Token pound = pound_token(word, valid[DIAGNOSTIC_POUND]);
+  if (pound != MACRO_POUND && word_continuation(l->lookahead)) return false;
+  if (
+    (pound == BUILTIN_POUND || pound == SELECTOR_POUND) &&
+    !builtin_arguments_follow(l, word)
+  )
+    return false;
+  return pound != TOKEN_COUNT && valid[pound] && emit(l, pound);
 }
 
 static void look_past_comment(TSLexer *l, const bool *valid) {
@@ -4261,7 +4519,8 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
       while (digit_value(l->lookahead) < 16);
       return finish(l, HEX_DIGITS);
     }
-    if (valid[DIGITS_END]) return !decimal(l->lookahead) && emit(l, DIGITS_END);
+    if (valid[DIGITS_END] || valid[FRACTION_END])
+      return digits_end(l, valid[FRACTION_END]);
     if (valid[LINE_END]) {
       if (l->eof(l) || eol(l->lookahead)) return emit(l, LINE_END);
       if (!valid[LINE_TEXT]) return false;
@@ -4283,11 +4542,10 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
       if (take(l, '#') && take(l, '!')) return finish(l, SHEBANG_START);
       return emit(l, SOURCE_START);
     }
-    if (valid[AFTER_KEYWORD] || valid[AFTER_CONTROL_KEYWORD]) {
-      bool control = valid[AFTER_CONTROL_KEYWORD];
-      return operand_follows_keyword(l, control) &&
-        emit(l, control ? AFTER_CONTROL_KEYWORD : AFTER_KEYWORD);
-    }
+    enum Token keyword = valid[AFTER_KEYWORD] ? AFTER_KEYWORD
+      : valid[AFTER_CONTROL_KEYWORD]          ? AFTER_CONTROL_KEYWORD
+                                              : AFTER_TRANSFER;
+    if (valid[keyword]) return operand_follows(l, keyword) && emit(l, keyword);
     if (valid[AFTER_BINDING_COMMA])
       return !missing_binding_keyword(l) && emit(l, AFTER_BINDING_COMMA);
   }
@@ -4299,13 +4557,16 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
   enum Token end = valid[ENDIF_END] ? ENDIF_END
     : valid[ELSE_END]               ? ELSE_END
                                     : DIRECTIVE_END;
-  bool at_end = (valid[end] || valid[CASE_DIRECTIVE_END]) && !recovery;
+  bool at_end = valid[end] && !recovery;
   if (pending == AFTER_NEWLINE) {
     if (at_end) return directive_end(s, l, valid, end);
     s->trivia = needs_left_space(l->lookahead, valid) ? AFTER_SPACE : NO_TRIVIA;
-    return scan_line(l, valid);
+    return scan_line(s, l, valid, false);
   }
-  if (pending != NO_TRIVIA) {
+  bool known_names = pending == BEFORE_MODIFIER_NAME;
+  if (known_names) {
+    if (!valid[TOP_ITEM_START]) s->trivia = NO_TRIVIA;
+  } else if (pending != NO_TRIVIA) {
     s->trivia = NO_TRIVIA;
     if (!needs_left_space(l->lookahead, valid) && valid[CONTINUATION])
       return emit(l, CONTINUATION);
@@ -4321,7 +4582,7 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
       bool spaced = needs_left_space(l->lookahead, valid);
       return scan_indentation(s, l, has_lf) &&
         (!spaced || set_trivia(s, AFTER_SPACE)) &&
-        scan_line(l, valid);
+        scan_line(s, l, valid, known_names);
     }
     l->advance(l, true);
   }
@@ -4335,7 +4596,7 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
     if (valid[ATTRIBUTE_END]) {
       if (take(l, '#')) {
         Keyword word;
-        if (read_keyword(l, word) && ends_branch(word)) return false;
+        if (read_pound_name(l, word) && ends_branch(word)) return false;
         return emit(l, ATTRIBUTE_END);
       }
       if (name_start(l->lookahead) || one_of(l->lookahead, "@[~"))
@@ -4350,7 +4611,7 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
     if (valid[BEFORE_COMPILER_BUILD] && one_of(l->lookahead, "#\""))
       return compiler_build(l) && emit(l, BEFORE_COMPILER_BUILD);
     if (valid[BEFORE_PLATFORM] && name_start(l->lookahead))
-      return availability_platform(l) && emit(l, BEFORE_PLATFORM);
+      return condition_platform(l) && emit(l, BEFORE_PLATFORM);
     if (valid[BEFORE_BIT_WIDTH] && l->lookahead != '/')
       return bit_width(l) && emit(l, BEFORE_BIT_WIDTH);
     if (
@@ -4366,15 +4627,24 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
         advance(l);
       return eol(l->lookahead) && emit(l, LOCATION_CLOSE);
     }
-    if (valid[BEFORE_ROOT_SUBSCRIPT] && l->lookahead == '[')
-      return !key_path_separator_follows(l, false) &&
-        emit(l, BEFORE_ROOT_SUBSCRIPT);
+    if (valid[BEFORE_SUBSCRIPT] && l->lookahead == '[')
+      return !(valid[KEY_PATH_ROOT_DOT] &&
+               key_path_separator_follows(l, false)) &&
+        emit(l, BEFORE_SUBSCRIPT);
+    if (valid[BEFORE_INLINE_ARRAY] && take(l, '['))
+      return skip_generic_argument(l, MAX_TYPE_DEPTH) == COUNT_TYPE &&
+        emit(l, BEFORE_INLINE_ARRAY);
+    if (valid[ATTACHED_MINUS] && take(l, '-'))
+      return decimal(l->lookahead) && finish(l, ATTACHED_MINUS);
+    if (valid[BEFORE_CONSTRAINT] && l->lookahead != '/')
+      return constraint_start(l) && emit(l, BEFORE_CONSTRAINT);
     if (l->lookahead != '/' && same_line(valid)) {
+      if (valid[SAME_LINE]) return emit(l, SAME_LINE);
       if (
-        !separated && (l->lookahead == '!' || word_continuation(l->lookahead))
+        !separated &&
+        (l->lookahead == '!' || pound_name_continuation(l->lookahead))
       )
         return false;
-      if (valid[SAME_LINE]) return emit(l, SAME_LINE);
       return start_condition(
         s,
         l,
@@ -4403,15 +4673,23 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
     return valid[ATTRIBUTE_AT] && attribute_at(l, valid);
   }
   if (!recovery && l->lookahead == '(') {
-    if (valid[ATTACHED] && !valid[STRING_OPEN] && !left_space)
-      return emit(l, ATTACHED);
+    if (valid[ATTACHED] && !valid[STRING_OPEN] && !separated)
+      return emit(
+        l,
+        valid[BEFORE_UNKNOWN_PLATFORMS] && unknown_platforms(l)
+          ? BEFORE_UNKNOWN_PLATFORMS
+          : ATTACHED
+      );
     if (valid[ATTRIBUTE_END]) return emit(l, ATTRIBUTE_END);
     if (valid[BEFORE_TYPE_OPERAND]) return function_type_operand(l);
     advance(l);
     if (valid[THROWS_OPEN]) return finish(l, THROWS_OPEN);
-    return names_open(l) && valid[NAMES_OPEN];
+    l->mark_end(l);
+    return argument_labels_follow(l) &&
+      valid[NAMES_OPEN] &&
+      emit(l, NAMES_OPEN);
   }
-  if (l->lookahead == '{') return scan_brace(l, valid);
+  if (l->lookahead == '{') return !recovery && scan_brace(l, valid);
   if (
     valid[OWNERSHIP_OPERAND] && !valid[STRING_OPEN] && name_start(l->lookahead)
   )
@@ -4422,24 +4700,15 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
     l->mark_end(l);
     return exponent_digits(l) && emit(l, marker);
   }
-  bool guard_else = !recovery &&
-    valid[BEFORE_CONTROL_BODY] &&
-    !valid[CLOSURE_LABEL] &&
-    l->lookahead == 'e';
-  bool macro_label = valid[BEFORE_MACRO_LABEL];
+  bool guard_else =
+    !recovery && valid[BEFORE_CONTROL_BODY] && l->lookahead == 'e';
   bool label =
-    (macro_label || (valid[CLOSURE_LABEL] && !valid[BEFORE_CONTROL_BODY])) &&
-    !recovery &&
-    name_start(l->lookahead);
+    !recovery && valid[BEFORE_CLOSURE_LABEL] && name_start(l->lookahead);
   if (guard_else || label || (valid[CONDITIONAL_CAST] && l->lookahead == 'a')) {
     Keyword word;
     if (!skip_name(l, word)) return false;
     if (cast(l, word)) return true;
-    if (label) {
-      if (!macro_label) l->mark_end(l);
-      if (labels_closure(l, word))
-        return emit(l, macro_label ? BEFORE_MACRO_LABEL : CLOSURE_LABEL);
-    }
+    if (label && labels_closure(l, word)) return emit(l, BEFORE_CLOSURE_LABEL);
     return guard_else && before_else(l, valid, word);
   }
   if (
@@ -4455,7 +4724,7 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
       valid[KEYWORD_LABEL]) &&
     word_start(l->lookahead)
   )
-    return word_prefix(l, valid);
+    return word_prefix(l, valid, known_names);
   if (!recovery && valid[TRY_MEMBER] && l->lookahead == 't') {
     if (!take_word(l, "try")) return false;
     l->mark_end(l);
@@ -4482,7 +4751,7 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
     l->lookahead != '$'
   )
     return supplementary_word(l, true);
-  /* Failed scans must preserve lookahead after node reuse. */
+  /* Preserve lookahead after node reuse even when the scan fails. */
   if (!recovery && take(l, '}')) {
     Keyword word;
     if (skip_gap(l) && skip_name(l, word)) labels_closure(l, word);
@@ -4491,8 +4760,8 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
   if (!valid[RAW_IDENTIFIER_OPEN] && word_start(l->lookahead)) {
     Keyword word;
     if (!read_keyword(l, word)) return false;
-    if (modifier(word)) modifier_list(l, valid, word);
-    else labels_closure(l, word);
+    if (!modifier(word)) labels_closure(l, word);
+    else if (!valid[CONST_MODIFIER]) modifier_list(l, valid, word);
     return false;
   }
   if (
@@ -4511,13 +4780,13 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
   }
   if (
     hashes == 1 &&
-    (valid[MACRO_POUND] || valid[DIAGNOSTIC_POUND]) &&
+    (valid[MACRO_POUND] ||
+      valid[DIAGNOSTIC_POUND] ||
+      valid[CASE_IF_KEYWORD] ||
+      valid[LINE_BREAK]) &&
     member_name(l)
-  ) {
-    l->mark_end(l);
-    enum Token pound = pound_token(l, valid[DIAGNOSTIC_POUND]);
-    return pound != TOKEN_COUNT && valid[pound] && emit(l, pound);
-  }
+  )
+    return scan_pound(l, valid);
   if (hashes && first != '/') return false;
   if (first != '.' && !op_head(first)) return false;
   advance(l);

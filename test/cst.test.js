@@ -92,12 +92,46 @@ test("An associated value starts at its label or type after a line break, space 
   );
 });
 
+test("A repeated modifier list stays in one declaration and leaves the next one intact", () => {
+  const parser = createParser();
+  for (const { source, type, words } of [
+    {
+      source: "final\nfinal class C {}",
+      type: "class_declaration",
+      words: ["final", "final"],
+    },
+    {
+      source: "public private var x: T",
+      type: "variable_declaration",
+      words: ["public", "private"],
+    },
+    {
+      source: `${"public ".repeat(48)}struct S {}`,
+      type: "struct_declaration",
+      words: Array(48).fill("public"),
+    },
+  ]) {
+    const root = parser.parse(`${source}\nlet intact = 123\n`).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.equal(root.namedChildCount, 2);
+    const [declaration, next] = root.namedChildren;
+    assert.equal(declaration.type, type);
+    assert.equal(declaration.text, source);
+    assert.deepEqual(
+      declaration
+        .descendantsOfType("declaration_modifier")
+        .map((node) => node.text),
+      words,
+    );
+    assert.equal(next.text, "let intact = 123");
+  }
+});
+
 test("Recovery stops before the next declaration after a malformed item", () => {
   const parser = createParser();
   for (const invalid of [
     "final @A func f() {}",
-    "final\nfinal class C {}",
-    "public private var x: T",
+    "public private(bad) var x: T",
     "@package(x) var v: T",
     "@sending var x: T",
     "@sending(1) func bad() {}",
@@ -822,7 +856,7 @@ test("attribute arguments and conditional compilation names delimit quoted text"
     '@_originallyDefinedIn(`module`: "Old", `macOS` 11) func f() {}',
     "typealias F = @convention(`c`) () -> Void",
     "#if `compiler`(>=5.9)\n#endif",
-    "#if `os`(macOS)\n#endif",
+    "#if `os` /**/ (macOS)\n#endif",
     "#if `canImport`(A, _version: 1.2)\n#endif",
     "@available(macOS, `introduced`: 12.0) func f() {}",
     "@available(macOS, `deprecated`) func f() {}",

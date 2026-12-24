@@ -154,6 +154,24 @@ macro M() = #externalMacro(module: "A", type: "B")
             (string_close)))))))
 
 ==================
+A local macro declaration keeps the name below its keyword
+==================
+func f() {
+  macro
+  m()
+}
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_clause)
+    body: (code_block
+      (macro_declaration
+        name: (identifier)
+        parameters: (parameter_clause)))))
+
+==================
 Contextual keywords remain available as binding names
 ==================
 func f(let value: Int) { let open = value }
@@ -321,6 +339,38 @@ struct S { var item: Int { get { 1 } set {} } }
               (integer_literal
                 (decimal_digits))))
           (accessor_declaration
+            (code_block)))))))
+
+==================
+A mutation modifier can precede its accessor on another line
+==================
+struct S {
+var a: A {
+mutating
+get { b }
+nonmutating // c
+set {}
+}
+}
+---
+
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))
+        body: (accessor_block
+          (accessor_declaration
+            (code_block
+              (identifier)))
+          (accessor_declaration
+            (line_comment
+              (comment_text))
             (code_block)))))))
 
 ==================
@@ -1194,50 +1244,92 @@ final class final {}
     body: (member_block)))
 
 ==================
-A repeated modifier across comments and lines still belongs to one declaration
-:error
+A repeated modifier stays in one declaration across comments and line breaks
 ==================
 final /* gap */
 final class C {}
 ---
 
-
+(source_file
+  (class_declaration
+    (declaration_modifier)
+    (block_comment
+      (comment_text))
+    (declaration_modifier)
+    name: (identifier)
+    body: (member_block)))
 
 ==================
-Access levels cannot be combined on one declaration
-:error
+A declaration keeps both access modifiers
 ==================
 public private var x: Int
 ---
 
-
+(source_file
+  (variable_declaration
+    (declaration_modifier)
+    (declaration_modifier)
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier))))))
 
 ==================
-Setter access levels form one modifier group
-:error
+A property keeps its own access modifier and both setter modifiers
 ==================
 struct S { public private(set) internal(set) var v: T }
 ---
 
-
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (declaration_modifier)
+        (declaration_modifier)
+        (declaration_modifier)
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))))))
 
 ==================
-A property cannot be both weak and unowned
-:error
+A property keeps both ownership modifiers
 ==================
 struct S { weak unowned(safe) var v: T }
 ---
 
-
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (declaration_modifier)
+        (declaration_modifier)
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))))))
 
 ==================
-A class member cannot also be static
-:error
+A method keeps class and static as separate modifiers
 ==================
 class C { class static func f() {} }
 ---
 
-
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (member_block
+      member: (function_declaration
+        (declaration_modifier)
+        (declaration_modifier)
+        name: (identifier)
+        parameters: (parameter_clause)
+        body: (code_block)))))
 
 ==================
 A class method is not a struct member inside a conditional branch
@@ -1972,10 +2064,10 @@ struct S: isolated, isolated @unchecked nonisolated A & B {}
 (source_file
   (protocol_declaration
     name: (identifier)
-    (generic_parameter_clause
-      (generic_parameter
+    (primary_associated_type_list
+      (primary_associated_type
         name: (identifier))
-      (generic_parameter
+      (primary_associated_type
         name: (identifier)))
     (inheritance_clause
       (attributed_type

@@ -451,6 +451,29 @@ let r = /!=/
         (regex_close)))))
 
 ==================
+The label of a trailing closure is a whole name, a quoted name or an underscore
+==================
+f {} a: {} `b c`: {} _: {} for: {}
+---
+
+(source_file
+  (trailing_closure_call
+    function: (identifier)
+    closure: (closure_expression)
+    (labeled_closure
+      label: (identifier)
+      (closure_expression))
+    (labeled_closure
+      label: (identifier
+        text: (identifier_text))
+      (closure_expression))
+    (labeled_closure
+      (closure_expression))
+    (labeled_closure
+      label: (identifier)
+      (closure_expression))))
+
+==================
 A next-line trailing closure stays attached to its callee
 ==================
 perform
@@ -904,15 +927,24 @@ unsafe
 A brace after unsafe belongs to the condition body or to the closure operand
 ==================
 if unsafe {}
+if unsafe { b } {}
 unsafe {}
 for unsafe x in unsafe items {}
 for unsafe in items {}
+var a: B = unsafe { didSet {} }
 ---
 
 (source_file
   (if_statement
     conditions: (condition_list
       (identifier))
+    consequence: (code_block))
+  (if_statement
+    conditions: (condition_list
+      (trailing_closure_call
+        function: (identifier)
+        closure: (closure_expression
+          (identifier))))
     consequence: (code_block))
   (unsafe_expression
     operand: (closure_expression))
@@ -924,7 +956,18 @@ for unsafe in items {}
   (for_statement
     (identifier)
     sequence: (identifier)
-    body: (code_block)))
+    body: (code_block))
+  (variable_declaration
+    (pattern_binding
+      pattern: (identifier)
+      type_annotation: (type_annotation
+        type: (type_identifier
+          name: (identifier)))
+      value: (unsafe_expression
+        operand: (closure_expression
+          (trailing_closure_call
+            function: (identifier)
+            closure: (closure_expression)))))))
 
 ==================
 A symbolic prefix cannot introduce an unsafe expression
@@ -1549,7 +1592,7 @@ switch e { case &a, (&b, 1), .c(&d): f }
           member: (identifier))))
     operator: (infix_operator)
     operand: (identifier))
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (case_item
@@ -1574,3 +1617,41 @@ switch e { case &a, (&b, 1), .c(&d): f }
                 operator: (prefix_operator)
                 operand: (identifier))))))
       (identifier))))
+
+==================
+Argument names belong to the name before them and do not form a call
+==================
+.a(_:c:)
+a.b(c:)
+a(c:)()
+\.b(c:)
+---
+
+(source_file
+  (compound_name_expression
+    base: (implicit_member_expression
+      member: (identifier))
+    (argument_names
+      (argument_label)
+      (argument_label
+        (identifier))))
+  (compound_name_expression
+    base: (member_expression
+      base: (identifier)
+      member: (identifier))
+    (argument_names
+      (argument_label
+        (identifier))))
+  (call_expression
+    function: (compound_name_expression
+      base: (identifier)
+      (argument_names
+        (argument_label
+          (identifier))))
+    arguments: (argument_clause))
+  (key_path_expression
+    (key_path_component
+      (identifier)
+      (argument_names
+        (argument_label
+          (identifier))))))

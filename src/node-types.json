@@ -148,6 +148,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "conditional_expression",
             "named": true
           },
@@ -302,10 +306,6 @@
         {
           "type": "argument",
           "named": true
-        },
-        {
-          "type": "argument_label",
-          "named": true
         }
       ]
     }
@@ -320,6 +320,21 @@
       "types": [
         {
           "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "argument_names",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "argument_label",
           "named": true
         }
       ]
@@ -355,6 +370,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -1019,6 +1038,10 @@
           "named": true
         },
         {
+          "type": "compound_name_expression",
+          "named": true
+        },
+        {
           "type": "dictionary_literal",
           "named": true
         },
@@ -1229,6 +1252,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "dictionary_literal",
             "named": true
           },
@@ -1354,6 +1381,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -1544,6 +1575,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -1750,6 +1785,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "conditional_expression",
             "named": true
           },
@@ -1909,6 +1948,10 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -2118,6 +2161,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "conditional_expression",
             "named": true
           },
@@ -2183,6 +2230,10 @@
           },
           {
             "type": "opaque_type",
+            "named": true
+          },
+          {
+            "type": "operator_reference",
             "named": true
           },
           {
@@ -2317,6 +2368,10 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -2570,6 +2625,10 @@
           "named": true
         },
         {
+          "type": "compound_name_expression",
+          "named": true
+        },
+        {
           "type": "conditional_compilation_block",
           "named": true
         },
@@ -2666,6 +2725,10 @@
           "named": true
         },
         {
+          "type": "macro_declaration",
+          "named": true
+        },
+        {
           "type": "macro_expansion",
           "named": true
         },
@@ -2750,7 +2813,7 @@
           "named": true
         },
         {
-          "type": "switch_expression",
+          "type": "switch_statement",
           "named": true
         },
         {
@@ -2943,6 +3006,10 @@
           "named": true
         },
         {
+          "type": "compound_name_expression",
+          "named": true
+        },
+        {
           "type": "conditional_compilation_block",
           "named": true
         },
@@ -3043,6 +3110,10 @@
           "named": true
         },
         {
+          "type": "macro_declaration",
+          "named": true
+        },
+        {
           "type": "macro_expansion",
           "named": true
         },
@@ -3128,6 +3199,10 @@
         },
         {
           "type": "switch_expression",
+          "named": true
+        },
+        {
+          "type": "switch_statement",
           "named": true
         },
         {
@@ -3237,6 +3312,48 @@
     }
   },
   {
+    "type": "compound_name_expression",
+    "named": true,
+    "fields": {
+      "base": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "implicit_member_expression",
+            "named": true
+          },
+          {
+            "type": "member_expression",
+            "named": true
+          },
+          {
+            "type": "module_qualified_name",
+            "named": true
+          },
+          {
+            "type": "self_expression",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "argument_names",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "condition_list",
     "named": true,
     "fields": {},
@@ -3274,6 +3391,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -3471,6 +3592,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "conditional_expression",
             "named": true
           },
@@ -3633,6 +3758,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "conditional_expression",
             "named": true
           },
@@ -3792,6 +3921,10 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -3970,6 +4103,18 @@
       "required": true,
       "types": [
         {
+          "type": "argument",
+          "named": true
+        },
+        {
+          "type": "argument_clause",
+          "named": true
+        },
+        {
+          "type": "closure_expression",
+          "named": true
+        },
+        {
           "type": "conditional_postfix_block",
           "named": true
         },
@@ -3978,7 +4123,15 @@
           "named": true
         },
         {
+          "type": "labeled_closure",
+          "named": true
+        },
+        {
           "type": "postfix_member_suffix",
+          "named": true
+        },
+        {
+          "type": "postfix_operator",
           "named": true
         }
       ]
@@ -4178,6 +4331,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "conditional_expression",
             "named": true
           },
@@ -4337,6 +4494,10 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -4731,6 +4892,10 @@
             "named": true
           },
           {
+            "type": "macro_declaration",
+            "named": true
+          },
+          {
             "type": "macro_expansion",
             "named": true
           },
@@ -4807,6 +4972,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -5019,6 +5188,10 @@
         },
         {
           "type": "switch_expression",
+          "named": true
+        },
+        {
+          "type": "switch_statement",
           "named": true
         },
         {
@@ -5147,6 +5320,10 @@
             "named": true
           },
           {
+            "type": "macro_declaration",
+            "named": true
+          },
+          {
             "type": "macro_expansion",
             "named": true
           },
@@ -5223,6 +5400,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -5435,6 +5616,10 @@
         },
         {
           "type": "switch_expression",
+          "named": true
+        },
+        {
+          "type": "switch_statement",
           "named": true
         },
         {
@@ -5697,6 +5882,10 @@
           },
           {
             "type": "initializer_declaration",
+            "named": true
+          },
+          {
+            "type": "macro_declaration",
             "named": true
           },
           {
@@ -5983,6 +6172,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "conditional_expression",
             "named": true
           },
@@ -6142,6 +6335,10 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -6305,6 +6502,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -7087,6 +7288,10 @@
             "named": true
           },
           {
+            "type": "macro_declaration",
+            "named": true
+          },
+          {
             "type": "macro_expansion",
             "named": true
           },
@@ -7163,6 +7368,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -7375,6 +7584,10 @@
         },
         {
           "type": "switch_expression",
+          "named": true
+        },
+        {
+          "type": "switch_statement",
           "named": true
         },
         {
@@ -7689,6 +7902,10 @@
           },
           {
             "type": "composition_type",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -8033,7 +8250,35 @@
             "named": false
           },
           {
+            "type": "array_type",
+            "named": true
+          },
+          {
+            "type": "attributed_type",
+            "named": true
+          },
+          {
+            "type": "composition_type",
+            "named": true
+          },
+          {
+            "type": "dictionary_type",
+            "named": true
+          },
+          {
+            "type": "existential_type",
+            "named": true
+          },
+          {
+            "type": "function_type",
+            "named": true
+          },
+          {
             "type": "inferred_type",
+            "named": true
+          },
+          {
+            "type": "inline_array_type",
             "named": true
           },
           {
@@ -8041,7 +8286,27 @@
             "named": true
           },
           {
+            "type": "metatype_type",
+            "named": true
+          },
+          {
+            "type": "opaque_type",
+            "named": true
+          },
+          {
+            "type": "optional_type",
+            "named": true
+          },
+          {
+            "type": "pack_type",
+            "named": true
+          },
+          {
             "type": "qualified_type",
+            "named": true
+          },
+          {
+            "type": "suppressed_type",
             "named": true
           },
           {
@@ -8351,6 +8616,10 @@
           "named": true
         },
         {
+          "type": "argument_names",
+          "named": true
+        },
+        {
           "type": "generic_argument_clause",
           "named": true
         },
@@ -8444,6 +8713,10 @@
         "required": true,
         "types": [
           {
+            "type": "_",
+            "named": false
+          },
+          {
             "type": "identifier",
             "named": true
           }
@@ -8497,7 +8770,7 @@
           "named": true
         },
         {
-          "type": "switch_expression",
+          "type": "switch_statement",
           "named": true
         },
         {
@@ -8553,6 +8826,10 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -8832,6 +9109,10 @@
             "named": true
           },
           {
+            "type": "macro_declaration",
+            "named": true
+          },
+          {
             "type": "macro_expansion",
             "named": true
           },
@@ -8889,6 +9170,10 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -9235,6 +9520,10 @@
             "named": true
           },
           {
+            "type": "value_binding_pattern",
+            "named": true
+          },
+          {
             "type": "wildcard_pattern",
             "named": true
           }
@@ -9266,6 +9555,10 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -9549,6 +9842,10 @@
           "named": true
         },
         {
+          "type": "compound_name_expression",
+          "named": true
+        },
+        {
           "type": "conditional_expression",
           "named": true
         },
@@ -9824,6 +10121,10 @@
           "named": true
         },
         {
+          "type": "compound_name_expression",
+          "named": true
+        },
+        {
           "type": "conditional_compilation_block",
           "named": true
         },
@@ -10011,6 +10312,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -10213,6 +10518,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "conditional_expression",
             "named": true
           },
@@ -10381,6 +10690,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "dictionary_literal",
             "named": true
           },
@@ -10512,6 +10825,10 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -10648,6 +10965,10 @@
           "named": true
         },
         {
+          "type": "argument_names",
+          "named": true
+        },
+        {
           "type": "closure_expression",
           "named": true
         },
@@ -10737,6 +11058,10 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -10854,6 +11179,37 @@
     }
   },
   {
+    "type": "primary_associated_type",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "primary_associated_type_list",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "primary_associated_type",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "protocol_declaration",
     "named": true,
     "fields": {
@@ -10895,15 +11251,15 @@
           "named": true
         },
         {
-          "type": "generic_parameter_clause",
-          "named": true
-        },
-        {
           "type": "generic_where_clause",
           "named": true
         },
         {
           "type": "inheritance_clause",
+          "named": true
+        },
+        {
+          "type": "primary_associated_type_list",
           "named": true
         }
       ]
@@ -14613,6 +14969,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "conditional_expression",
             "named": true
           },
@@ -14861,6 +15221,10 @@
           "named": true
         },
         {
+          "type": "compound_name_expression",
+          "named": true
+        },
+        {
           "type": "conditional_expression",
           "named": true
         },
@@ -15069,6 +15433,10 @@
           "named": true
         },
         {
+          "type": "compound_name_expression",
+          "named": true
+        },
+        {
           "type": "conditional_compilation_block",
           "named": true
         },
@@ -15273,7 +15641,7 @@
           "named": true
         },
         {
-          "type": "switch_expression",
+          "type": "switch_statement",
           "named": true
         },
         {
@@ -15347,7 +15715,7 @@
         "required": true,
         "types": [
           {
-            "type": "call_expression",
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -15440,6 +15808,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -15767,6 +16139,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "dictionary_literal",
             "named": true
           },
@@ -15972,6 +16348,10 @@
           "named": true
         },
         {
+          "type": "compound_name_expression",
+          "named": true
+        },
+        {
           "type": "conditional_compilation_block",
           "named": true
         },
@@ -16072,6 +16452,10 @@
           "named": true
         },
         {
+          "type": "macro_declaration",
+          "named": true
+        },
+        {
           "type": "macro_expansion",
           "named": true
         },
@@ -16160,6 +16544,10 @@
           "named": true
         },
         {
+          "type": "switch_statement",
+          "named": true
+        },
+        {
           "type": "throw_statement",
           "named": true
         },
@@ -16236,6 +16624,200 @@
           },
           {
             "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
+            "type": "conditional_expression",
+            "named": true
+          },
+          {
+            "type": "dictionary_literal",
+            "named": true
+          },
+          {
+            "type": "existential_type",
+            "named": true
+          },
+          {
+            "type": "floating_point_literal",
+            "named": true
+          },
+          {
+            "type": "function_type",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "implicit_member_expression",
+            "named": true
+          },
+          {
+            "type": "infix_expression",
+            "named": true
+          },
+          {
+            "type": "inline_array_expression",
+            "named": true
+          },
+          {
+            "type": "integer_literal",
+            "named": true
+          },
+          {
+            "type": "key_path_expression",
+            "named": true
+          },
+          {
+            "type": "macro_expansion",
+            "named": true
+          },
+          {
+            "type": "member_expression",
+            "named": true
+          },
+          {
+            "type": "module_qualified_name",
+            "named": true
+          },
+          {
+            "type": "nil_literal",
+            "named": true
+          },
+          {
+            "type": "opaque_type",
+            "named": true
+          },
+          {
+            "type": "optional_type",
+            "named": true
+          },
+          {
+            "type": "ownership_expression",
+            "named": true
+          },
+          {
+            "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "postfix_compilation_expression",
+            "named": true
+          },
+          {
+            "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "prefix_expression",
+            "named": true
+          },
+          {
+            "type": "regex_literal",
+            "named": true
+          },
+          {
+            "type": "self_expression",
+            "named": true
+          },
+          {
+            "type": "specialized_expression",
+            "named": true
+          },
+          {
+            "type": "string_literal",
+            "named": true
+          },
+          {
+            "type": "subscript_expression",
+            "named": true
+          },
+          {
+            "type": "trailing_closure_call",
+            "named": true
+          },
+          {
+            "type": "try_expression",
+            "named": true
+          },
+          {
+            "type": "tuple_expression",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          },
+          {
+            "type": "unsafe_expression",
+            "named": true
+          },
+          {
+            "type": "wildcard_expression",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "conditional_switch_cases",
+          "named": true
+        },
+        {
+          "type": "macro_expansion",
+          "named": true
+        },
+        {
+          "type": "switch_case",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "switch_statement",
+    "named": true,
+    "fields": {
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "array_literal",
+            "named": true
+          },
+          {
+            "type": "attributed_type",
+            "named": true
+          },
+          {
+            "type": "await_expression",
+            "named": true
+          },
+          {
+            "type": "boolean_literal",
+            "named": true
+          },
+          {
+            "type": "call_expression",
+            "named": true
+          },
+          {
+            "type": "closure_expression",
+            "named": true
+          },
+          {
+            "type": "compound_name_expression",
             "named": true
           },
           {
@@ -16422,6 +17004,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -16673,6 +17259,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "dictionary_literal",
             "named": true
           },
@@ -16784,6 +17374,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -16998,6 +17592,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "conditional_expression",
             "named": true
           },
@@ -17063,6 +17661,10 @@
           },
           {
             "type": "opaque_type",
+            "named": true
+          },
+          {
+            "type": "operator_reference",
             "named": true
           },
           {
@@ -17277,6 +17879,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -17772,6 +18378,10 @@
             "named": true
           },
           {
+            "type": "compound_name_expression",
+            "named": true
+          },
+          {
             "type": "dictionary_literal",
             "named": true
           },
@@ -17940,6 +18550,10 @@
           "named": true
         },
         {
+          "type": "compound_name_expression",
+          "named": true
+        },
+        {
           "type": "conditional_expression",
           "named": true
         },
@@ -18080,6 +18694,10 @@
           "named": true
         },
         {
+          "type": "value_binding_pattern",
+          "named": true
+        },
+        {
           "type": "wildcard_pattern",
           "named": true
         }
@@ -18209,6 +18827,10 @@
         },
         {
           "type": "closure_expression",
+          "named": true
+        },
+        {
+          "type": "compound_name_expression",
           "named": true
         },
         {
@@ -18667,7 +19289,15 @@
     "named": false
   },
   {
+    "type": "_compilerInitialized",
+    "named": false
+  },
+  {
     "type": "_const",
+    "named": false
+  },
+  {
+    "type": "_local",
     "named": false
   },
   {
@@ -19376,6 +20006,10 @@
   },
   {
     "type": "yield",
+    "named": false
+  },
+  {
+    "type": "yielding",
     "named": false
   },
   {

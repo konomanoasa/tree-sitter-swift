@@ -170,7 +170,7 @@ switch f {} { default: 1 }
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (trailing_closure_call
       function: (identifier)
       closure: (closure_expression))
@@ -185,7 +185,7 @@ switch \S.a { v in v } { case _: break }
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (trailing_closure_call
       function: (key_path_expression
         (type_identifier
@@ -211,7 +211,7 @@ default: break
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (case_item
@@ -241,7 +241,7 @@ switch x { case a(let b), let c(d: _, e): f(b) }
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (case_item
@@ -350,6 +350,31 @@ if case (.some(let value)?, _) = pair { use(value) }
             value: (identifier)))))))
 
 ==================
+An element of a tuple or enum case pattern can be an operator reference
+==================
+switch x { case let (a, -), .b(+): c }
+---
+
+(source_file
+  (switch_statement
+    value: (identifier)
+    (switch_case
+      (case_item
+        pattern: (value_binding_pattern
+          (tuple_pattern
+            (tuple_pattern_element
+              pattern: (identifier))
+            (tuple_pattern_element
+              pattern: (operator_reference)))))
+      (case_item
+        pattern: (enum_case_pattern
+          name: (identifier)
+          (associated_pattern
+            (case_pattern_element
+              pattern: (operator_reference)))))
+      (identifier))))
+
+==================
 A repeat condition and an optional self binding survive intervening comments
 ==================
 repeat { work() } // again
@@ -444,7 +469,7 @@ default: break
           member: (enum_case_declaration
             (enum_case
               name: (identifier)))))))
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (conditional_switch_cases
       condition: (identifier)
@@ -561,7 +586,7 @@ switch value
         arguments: (argument_clause
           (argument
             value: (identifier))))))
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (break_statement))))
@@ -590,7 +615,7 @@ case a < b: break
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (case_item
@@ -825,7 +850,7 @@ case (self?, let a): break
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (case_item
@@ -882,7 +907,7 @@ case (let x) as T: break
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (case_item
@@ -910,7 +935,7 @@ switch x { case (let a, 1) as (A, B), .c(let a) as C: a }
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (case_item
@@ -948,7 +973,7 @@ switch x { case let 1, let is A: a }
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (case_item
@@ -969,7 +994,7 @@ switch x { case a?.b, c?: d }
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (case_item
@@ -1050,7 +1075,7 @@ default: 2
 ---
 
 (source_file
-  (switch_expression
+  (switch_statement
     value: (identifier)
     (switch_case
       (case_item
@@ -1104,3 +1129,184 @@ default: 2
         (switch_case
           (integer_literal
             (decimal_digits)))))))
+
+==================
+A borrowing binding is a value binding below let or var
+==================
+if let borrowing a = b {}
+if case let (borrowing a, c) = borrowing {}
+if case borrowing a = b {}
+---
+
+(source_file
+  (if_statement
+    conditions: (condition_list
+      (optional_binding_condition
+        pattern: (value_binding_pattern
+          (identifier))
+        value: (identifier)))
+    consequence: (code_block))
+  (if_statement
+    conditions: (condition_list
+      (case_condition
+        (value_binding_pattern
+          (tuple_pattern
+            (tuple_pattern_element
+              pattern: (value_binding_pattern
+                (identifier)))
+            (tuple_pattern_element
+              pattern: (identifier))))
+        (identifier)))
+    consequence: (code_block))
+  (if_statement
+    conditions: (condition_list
+      (case_condition
+        (value_binding_pattern
+          (identifier))
+        (identifier)))
+    consequence: (code_block)))
+
+==================
+A switch is a statement unless its value is used
+==================
+a: switch b { default: c }
+a { switch b { default: c } }
+a = if b { switch c { default: d } } else { switch c { default: d } }
+return switch b { default: c }
+---
+
+(source_file
+  (labeled_statement
+    label: (identifier)
+    (switch_statement
+      value: (identifier)
+      (switch_case
+        (identifier))))
+  (trailing_closure_call
+    function: (identifier)
+    closure: (closure_expression
+      (switch_statement
+        value: (identifier)
+        (switch_case
+          (identifier)))))
+  (infix_expression
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (if_expression
+      conditions: (condition_list
+        (identifier))
+      consequence: (code_block
+        (switch_expression
+          value: (identifier)
+          (switch_case
+            (identifier))))
+      alternative: (code_block
+        (switch_expression
+          value: (identifier)
+          (switch_case
+            (identifier))))))
+  (return_statement
+    (switch_expression
+      value: (identifier)
+      (switch_case
+        (identifier)))))
+
+==================
+Conditional blocks around a value hold statements and other blocks in its place hold values
+==================
+a = if b {
+  if c { d } else { e }
+  #if F
+  if g { h } else { i }
+  #endif
+} else {
+  #if F
+  if j { k } else { l }
+  #endif
+  #if M
+  if n { o } else { p }
+  #endif
+}
+---
+
+(source_file
+  (infix_expression
+    operand: (identifier)
+    operator: (infix_operator)
+    operand: (if_expression
+      conditions: (condition_list
+        (identifier))
+      consequence: (code_block
+        (if_expression
+          conditions: (condition_list
+            (identifier))
+          consequence: (code_block
+            (identifier))
+          alternative: (code_block
+            (identifier)))
+        (conditional_compilation_block
+          (if_directive
+            condition: (identifier)
+            (if_statement
+              conditions: (condition_list
+                (identifier))
+              consequence: (code_block
+                (identifier))
+              alternative: (code_block
+                (identifier))))))
+      alternative: (code_block
+        (conditional_compilation_block
+          (if_directive
+            condition: (identifier)
+            (if_expression
+              conditions: (condition_list
+                (identifier))
+              consequence: (code_block
+                (identifier))
+              alternative: (code_block
+                (identifier)))))
+        (conditional_compilation_block
+          (if_directive
+            condition: (identifier)
+            (if_expression
+              conditions: (condition_list
+                (identifier))
+              consequence: (code_block
+                (identifier))
+              alternative: (code_block
+                (identifier)))))))))
+
+==================
+Closures after a nested conditional chain belong to the branch that holds it
+==================
+a
+#if A
+.b { c }
+#if B
+.d
+#endif
+{ e } f: { g }[h]
+#endif
+---
+
+(source_file
+  (postfix_compilation_expression
+    base: (identifier)
+    (conditional_postfix_block
+      condition: (identifier)
+      (postfix_member_suffix
+        member: (identifier)
+        (closure_expression
+          (identifier)))
+      (conditional_postfix_block
+        condition: (identifier)
+        (postfix_member_suffix
+          member: (identifier)))
+      (closure_expression
+        (identifier))
+      (labeled_closure
+        label: (identifier)
+        (closure_expression
+          (identifier)))
+      (argument
+        value: (identifier)))))

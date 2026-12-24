@@ -128,19 +128,19 @@ test("A regex escape and a qualified attribute name have separate captures", () 
 
 test("Accessor keywords are highlighted only in accessor position", () => {
   const captures = highlight(
-    "struct S { var item: Int { borrowing borrow { return storage } mutating mutate { return &storage } } }\nlet mutate = item",
+    "struct S { var item: Int { borrowing borrow { return storage } mutating mutate { return &storage } }\nvar next: Int { yielding get { 1 } } }\nlet mutate = item",
   );
   assert.deepEqual(
     captures
       .filter((c) => c.name === "keyword.modifier")
       .map((c) => c.node.text),
-    ["borrowing", "mutating"],
+    ["borrowing", "mutating", "yielding"],
   );
   assert.deepEqual(
     captures
       .filter((c) => c.name === "keyword.function")
       .map((c) => c.node.text),
-    ["borrow", "mutate"],
+    ["borrow", "mutate", "get"],
   );
   assert.deepEqual(
     captures
@@ -768,6 +768,122 @@ let (h: i, j) = k`)
       .filter(([, name]) => name === "label")
       .map(([text]) => text),
     ["a", "a", "a", "e", "h"],
+  );
+});
+
+test("borrowing is a modifier in a binding and a variable as a name", () => {
+  assert.deepEqual(
+    finalCaptures("if let borrowing a = b, case borrowing = c {}").filter(
+      ([text]) => ["let", "borrowing", "a"].includes(text),
+    ),
+    [
+      ["let", "keyword"],
+      ["borrowing", "keyword.modifier"],
+      ["a", "variable"],
+      ["borrowing", "variable"],
+    ],
+  );
+});
+
+test("Labels of built-in attribute arguments use the label capture", () => {
+  assert.deepEqual(
+    finalCaptures(`@available(iOS, deprecated: 1, message: "a") func b() {}
+@backDeployed(before: iOS 1) func c() {}
+@attached(member, names: named(d(e:))) macro f()`)
+      .filter(([, name]) => name === "label")
+      .map(([text]) => text),
+    ["deprecated", "message", "before", "names", "e"],
+  );
+});
+
+test("A primary associated type refers to a type instead of defining one", () => {
+  assert.deepEqual(
+    finalCaptures("protocol P<A>: B { associatedtype A }").filter(([text]) =>
+      ["P", "<", "A", ">", "B"].includes(text),
+    ),
+    [
+      ["P", "type.definition"],
+      ["<", "punctuation.bracket"],
+      ["A", "type"],
+      [">", "punctuation.bracket"],
+      ["B", "type"],
+      ["A", "type.definition"],
+    ],
+  );
+});
+
+test("An import path names modules before the declaration of the given kind", () => {
+  assert.deepEqual(
+    finalCaptures(`import A.B
+import struct C.D
+import protocol E::F
+import func G.h
+import var I.j`).filter(([text]) => /^[A-Ihj]$/.test(text)),
+    [
+      ["A", "module"],
+      ["B", "module"],
+      ["C", "module"],
+      ["D", "type"],
+      ["E", "module"],
+      ["F", "type"],
+      ["G", "module"],
+      ["h", "variable"],
+      ["I", "module"],
+      ["j", "variable"],
+    ],
+  );
+});
+
+test("Enum case names use the constant capture in declarations and patterns", () => {
+  assert.deepEqual(
+    finalCaptures(`enum E { case a, b(Int) }
+switch c { case .a: .a; case E.b(let d)?: d; default: d }`).filter(([text]) =>
+      ["a", "b"].includes(text),
+    ),
+    [
+      ["a", "constant"],
+      ["b", "constant"],
+      ["a", "constant"],
+      ["a", "variable.member"],
+      ["b", "constant"],
+    ],
+  );
+});
+
+test("Argument names refer to a method unless the reference is called", () => {
+  assert.deepEqual(
+    finalCaptures(`a.b(c:)
+.b(c:)
+a.b(c:)(1)
+d(c:)
+d(c:)(1)`).filter(([text]) => ["b", "d"].includes(text)),
+    [
+      ["b", "function.method"],
+      ["b", "function.method"],
+      ["b", "function.method.call"],
+      ["d", "variable"],
+      ["d", "function.call"],
+    ],
+  );
+});
+
+test("Error handling has its own keyword capture and other introducers do not", () => {
+  assert.deepEqual(
+    finalCaptures(`do { try a } catch { throw b }
+defer {}
+prefix operator +
+precedencegroup P {}`).filter(([, name]) =>
+      ["keyword", "keyword.exception"].includes(name),
+    ),
+    [
+      ["do", "keyword.exception"],
+      ["try", "keyword.exception"],
+      ["catch", "keyword.exception"],
+      ["throw", "keyword.exception"],
+      ["defer", "keyword"],
+      ["operator", "keyword"],
+      ["precedencegroup", "keyword"],
+    ],
   );
 });
 

@@ -18,7 +18,53 @@
       (identifier_text) @module)
   ])
 
+(import_path
+  [
+    (identifier
+      !text) @module
+    (identifier
+      (identifier_text) @module)
+  ])
+
+(import_declaration
+  [
+    "func"
+    "let"
+    "var"
+  ]
+  path: (import_path
+    [
+      (identifier
+        !text) @variable
+      (identifier
+        (identifier_text) @variable)
+    ] .))
+
+(import_declaration
+  [
+    "class"
+    "enum"
+    "protocol"
+    "struct"
+    "typealias"
+  ]
+  path: (import_path
+    [
+      (identifier
+        !text) @type
+      (identifier
+        (identifier_text) @type)
+    ] .))
+
 (type_identifier
+  name: [
+    (identifier
+      !text) @type
+    (identifier
+      (identifier_text) @type)
+  ])
+
+(primary_associated_type
   name: [
     (identifier
       !text) @type
@@ -134,6 +180,15 @@
       (identifier_text) @variable.member)
   ])
 
+(compound_name_expression
+  base: (_
+    member: [
+      (identifier
+        !text) @function.method
+      (identifier
+        (identifier_text) @function.method)
+    ]))
+
 (attribute
   name: (type_identifier
     name: [
@@ -174,6 +229,29 @@
           !text) @function.method.call
         (identifier
           (identifier_text) @function.method.call)
+      ])
+    (compound_name_expression
+      base: [
+        [
+          (identifier
+            !text) @function.call
+          (identifier
+            (identifier_text) @function.call)
+        ]
+        (module_qualified_name
+          name: [
+            (identifier
+              !text) @function.call
+            (identifier
+              (identifier_text) @function.call)
+          ])
+        (_
+          member: [
+            (identifier
+              !text) @function.method.call
+            (identifier
+              (identifier_text) @function.method.call)
+          ])
       ])
     (specialized_expression
       base: [
@@ -255,6 +333,26 @@
     (identifier
       (identifier_text) @label)
   ]
+  ":")
+
+(attribute_arguments
+  [
+    (identifier
+      !text) @label
+    (identifier
+      (identifier_text) @label)
+  ]
+  .
+  ":")
+
+(attribute_group
+  [
+    (identifier
+      !text) @label
+    (identifier
+      (identifier_text) @label)
+  ]
+  .
   ":")
 
 [
@@ -453,6 +551,9 @@
   "case"
   "break"
   "continue"
+  "defer"
+  "operator"
+  "precedencegroup"
   (fallthrough_statement)
 ] @keyword
 
@@ -485,6 +586,7 @@
     "consuming"
     "borrowing"
     "__consuming"
+    "yielding"
   ] @keyword.modifier)
 
 [
@@ -541,7 +643,6 @@
   "try!"
   "do"
   "catch"
-  "defer"
 ] @keyword.exception
 
 [
@@ -554,8 +655,6 @@
   "as?"
   "as!"
   "is"
-  "operator"
-  "precedencegroup"
 ] @keyword.operator
 
 (ownership_expression
@@ -639,6 +738,9 @@
 (existential_type
   "any" @keyword.modifier)
 
+(value_binding_pattern
+  "borrowing" @keyword.modifier)
+
 (attributed_type
   [
     "_const"
@@ -689,6 +791,8 @@
     "borrowing"
     "consuming"
     "__consuming"
+    "_compilerInitialized"
+    "_local"
   ] @keyword.modifier)
 
 (type_identifier
@@ -704,6 +808,12 @@
   ] @type.builtin)
 
 (generic_parameter_clause
+  [
+    "<"
+    ">"
+  ] @punctuation.bracket)
+
+(primary_associated_type_list
   [
     "<"
     ">"
@@ -736,6 +846,14 @@
   ])
 
 (enum_case
+  name: [
+    (identifier
+      !text) @constant
+    (identifier
+      (identifier_text) @constant)
+  ])
+
+(enum_case_pattern
   name: [
     (identifier
       !text) @constant

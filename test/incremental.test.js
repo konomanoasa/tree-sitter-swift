@@ -339,6 +339,18 @@ test("A switch looks past a comment and its closing brace after an edit", () => 
   );
 });
 
+test("Completing get two lines below the brace turns statements into an accessor", () => {
+  const source = "struct S {\nvar a: A {\nmutating\nge {}\n}\n}";
+  const startIndex = source.indexOf("ge") + 2;
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: "t", hasError: false },
+  ]);
+  assert.equal(root.descendantsOfType("accessor_declaration").length, 1);
+  checkHistory(source.replace("ge", "get"), [
+    { startIndex, deleteCount: 1, insert: "", hasError: false },
+  ]);
+});
+
 test("Editing a property initializer changes whether get can precede init", () => {
   const source = "struct S { var a: Int = 1 { get { 1 } init {} } }";
   const startIndex = source.indexOf("1");
@@ -558,6 +570,20 @@ test("Removing a tuple element lets the remaining expression take a trailing clo
   const callee = call.childForFieldName("function");
   assert.equal(callee?.type, "parenthesized_expression");
   assert.equal(callee.text, "(_: f)");
+});
+
+test("Editing the name after borrowing turns a binding into a call and back", () => {
+  const source = "switch a { case .b(borrowing c): d }";
+  const startIndex = source.indexOf(" c)");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 2, insert: "(c)", hasError: false },
+    { startIndex, deleteCount: 3, insert: "\nc", hasError: true },
+    { startIndex, deleteCount: 2, insert: " c", hasError: false },
+  ]);
+  assert.equal(
+    root.descendantsOfType("value_binding_pattern")[0].text,
+    "borrowing c",
+  );
 });
 
 test("Editing the outer binding reclassifies self inside a nested case pattern", () => {
@@ -796,12 +822,38 @@ test("Editing static changes whether a member can bind a compile-time constant",
   ]);
 });
 
-test("Editing a setter access level rechecks the entire modifier list", () => {
+test("Appending a declaration reclassifies the preceding names as modifiers", () => {
+  const names = "final\n".repeat(48);
+  const declaration = "struct S {}";
+  const startIndex = names.length;
+  const root = checkHistory(names, [
+    { startIndex, deleteCount: 0, insert: declaration, hasError: false },
+    {
+      startIndex,
+      deleteCount: declaration.length,
+      insert: "",
+      hasError: false,
+    },
+    { startIndex, deleteCount: 0, insert: declaration, hasError: false },
+  ]);
+  assert.equal(root.namedChildCount, 1);
+  const [item] = root.namedChildren;
+  assert.equal(item.type, "struct_declaration");
+  assert.equal(item.descendantsOfType("declaration_modifier").length, 48);
+});
+
+test("Editing a setter access level preserves each modifier across a line break", () => {
   const source = "public /* level */\nprivate(set) var value: T";
   const startIndex = source.indexOf("(set)");
   const root = checkHistory(source, [
-    { startIndex, deleteCount: 5, insert: "", hasError: true },
-    { startIndex, deleteCount: 0, insert: "(set)", hasError: false },
+    { startIndex, deleteCount: 5, insert: "", hasError: false },
+    { startIndex, deleteCount: 0, insert: "(set", hasError: true },
+    {
+      startIndex: startIndex + 4,
+      deleteCount: 0,
+      insert: ")",
+      hasError: false,
+    },
   ]);
   assert.deepEqual(
     root.descendantsOfType("declaration_modifier").map((node) => node.text),
