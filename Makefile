@@ -1,5 +1,5 @@
 NAME := tree-sitter-swift
-VERSION := 0.3.1
+VERSION := 0.4.0
 DESCRIPTION := Tree-sitter grammar for Swift.
 HOMEPAGE_URL := https://github.com/konomanoasa/tree-sitter-swift
 
