@@ -154,13 +154,13 @@ if #a() {}
         closure: (closure_expression)
         (labeled_closure
           label: (identifier)
-          (closure_expression))))
+          closure: (closure_expression))))
     body: (code_block))
   (if_statement
     conditions: (condition_list
       (macro_expansion
         name: (identifier)
-        (argument_clause)))
+        arguments: (argument_clause)))
     consequence: (code_block)))
 
 ==================
@@ -191,7 +191,7 @@ switch \S.a { v in v } { case _: break }
         (type_identifier
           name: (identifier))
         (key_path_component
-          (identifier)))
+          member: (identifier)))
       closure: (closure_expression
         (closure_signature
           (identifier))
@@ -330,7 +330,7 @@ if case (.some(let value)?, _) = pair { use(value) }
   (if_statement
     conditions: (condition_list
       (case_condition
-        (tuple_pattern
+        pattern: (tuple_pattern
           (tuple_pattern_element
             pattern: (optional_pattern
               (enum_case_pattern
@@ -341,7 +341,7 @@ if case (.some(let value)?, _) = pair { use(value) }
                       (identifier)))))))
           (tuple_pattern_element
             pattern: (wildcard_pattern)))
-        (identifier)))
+        value: (identifier)))
     consequence: (code_block
       (call_expression
         function: (identifier)
@@ -540,9 +540,9 @@ if case 1 = n { x = n }
   (if_statement
     conditions: (condition_list
       (case_condition
-        (integer_literal
+        pattern: (integer_literal
           (decimal_digits))
-        (identifier)))
+        value: (identifier)))
     consequence: (code_block
       (infix_expression
         operand: (identifier)
@@ -578,7 +578,7 @@ switch value
     body: (code_block
       (break_statement)))
   (for_statement
-    (identifier)
+    pattern: (identifier)
     sequence: (identifier)
     body: (code_block
       (call_expression
@@ -590,6 +590,20 @@ switch value
     value: (identifier)
     (switch_case
       (break_statement))))
+
+==================
+A typed throws clause belongs to a do statement without a catch
+==================
+do throws(E) { a }
+---
+
+(source_file
+  (do_statement
+    (throws_clause
+      (type_identifier
+        name: (identifier)))
+    body: (code_block
+      (identifier))))
 
 ==================
 A catch clause can guard the implicit error binding
@@ -654,7 +668,7 @@ Directive prefixes do not split longer macro names
 (source_file
   (macro_expansion
     name: (identifier)
-    (argument_clause))
+    arguments: (argument_clause))
   (macro_expansion
     name: (identifier)))
 
@@ -696,7 +710,7 @@ for (c: var d, e) in f {}
 
 (source_file
   (for_statement
-    (value_binding_pattern
+    pattern: (value_binding_pattern
       (tuple_pattern
         (tuple_pattern_element
           pattern: (identifier))
@@ -705,7 +719,7 @@ for (c: var d, e) in f {}
     sequence: (identifier)
     body: (code_block))
   (for_statement
-    (tuple_pattern
+    pattern: (tuple_pattern
       (tuple_pattern_element
         label: (identifier)
         pattern: (value_binding_pattern
@@ -714,6 +728,31 @@ for (c: var d, e) in f {}
         pattern: (identifier)))
     sequence: (identifier)
     body: (code_block)))
+
+==================
+A loop and its optional binding each own the annotation next to their pattern
+==================
+for case let x: T in xs { if let y: U = x {} }
+---
+
+(source_file
+  (for_statement
+    pattern: (value_binding_pattern
+      (identifier))
+    type_annotation: (type_annotation
+      type: (type_identifier
+        name: (identifier)))
+    sequence: (identifier)
+    body: (code_block
+      (if_statement
+        conditions: (condition_list
+          (optional_binding_condition
+            pattern: (identifier)
+            type_annotation: (type_annotation
+              type: (type_identifier
+                name: (identifier)))
+            value: (identifier)))
+        consequence: (code_block)))))
 
 ==================
 A case condition takes a type annotation and a bound name needs no value
@@ -725,14 +764,14 @@ if case let a: A = b, case var c {}
   (if_statement
     conditions: (condition_list
       (case_condition
-        (value_binding_pattern
+        pattern: (value_binding_pattern
           (identifier))
-        (type_annotation
+        type_annotation: (type_annotation
           type: (type_identifier
             name: (identifier)))
-        (identifier))
+        value: (identifier))
       (case_condition
-        (value_binding_pattern
+        pattern: (value_binding_pattern
           (identifier))))
     consequence: (code_block)))
 
@@ -755,7 +794,7 @@ func g() {
     parameters: (parameter_clause)
     body: (code_block
       (return_statement
-        (identifier))))
+        value: (identifier))))
   (function_declaration
     name: (identifier)
     parameters: (parameter_clause)
@@ -826,10 +865,10 @@ guard case let self? = a, let (self, b) = c else {}
   (guard_statement
     conditions: (condition_list
       (case_condition
-        (value_binding_pattern
+        pattern: (value_binding_pattern
           (optional_pattern
             (identifier)))
-        (identifier))
+        value: (identifier))
       (optional_binding_condition
         pattern: (tuple_pattern
           (tuple_pattern_element
@@ -1087,7 +1126,7 @@ default: 2
           condition: (identifier)
           (macro_expansion
             name: (identifier)
-            (argument_clause
+            arguments: (argument_clause
               (argument
                 value: (string_literal
                   (string_open)
@@ -1120,7 +1159,7 @@ default: 2
               condition: (identifier)
               (macro_expansion
                 name: (identifier)
-                (argument_clause
+                arguments: (argument_clause
                   (argument
                     value: (string_literal
                       (string_open)
@@ -1149,21 +1188,21 @@ if case borrowing a = b {}
   (if_statement
     conditions: (condition_list
       (case_condition
-        (value_binding_pattern
+        pattern: (value_binding_pattern
           (tuple_pattern
             (tuple_pattern_element
               pattern: (value_binding_pattern
                 (identifier)))
             (tuple_pattern_element
               pattern: (identifier))))
-        (identifier)))
+        value: (identifier)))
     consequence: (code_block))
   (if_statement
     conditions: (condition_list
       (case_condition
-        (value_binding_pattern
+        pattern: (value_binding_pattern
           (identifier))
-        (identifier)))
+        value: (identifier)))
     consequence: (code_block)))
 
 ==================
@@ -1206,7 +1245,7 @@ return switch b { default: c }
           (switch_case
             (identifier))))))
   (return_statement
-    (switch_expression
+    value: (switch_expression
       value: (identifier)
       (switch_case
         (identifier)))))
@@ -1306,7 +1345,7 @@ a
         (identifier))
       (labeled_closure
         label: (identifier)
-        (closure_expression
+        closure: (closure_expression
           (identifier)))
       (argument
         value: (identifier)))))

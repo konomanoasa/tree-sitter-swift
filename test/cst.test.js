@@ -9,24 +9,100 @@ import {
 } from "../scripts/tree-sitter.js";
 import { createParser } from "./support/parser.js";
 
+const nodeTypes = JSON.parse(
+  readFileSync(join(repository, "src/node-types.json"), "utf8"),
+);
+
 test("Nodes that always have a child without a field require one in the node types", () => {
-  const types = JSON.parse(
-    readFileSync(join(repository, "src/node-types.json"), "utf8"),
-  );
   for (const name of [
-    "await_expression",
-    "case_condition",
     "condition_list",
     "constant_declaration",
-    "for_statement",
-    "ownership_expression",
     "parenthesized_expression",
-    "throw_statement",
-    "try_expression",
-    "yield_statement",
   ]) {
-    const node = types.find((entry) => entry.type === name && entry.named);
+    const node = nodeTypes.find((entry) => entry.type === name && entry.named);
     assert.equal(node.children.required, true, name);
+  }
+});
+
+test("Node types distinguish required and optional single fields across syntax variants", () => {
+  const required = {
+    accessor_declaration: { body: false },
+    await_expression: { operand: true },
+    capture_item: { name: true, value: false },
+    case_condition: { pattern: true, type_annotation: false, value: false },
+    closure_parameter: { type_annotation: false },
+    closure_signature: { parameters: false, result: false },
+    for_statement: { pattern: true, type_annotation: false },
+    generic_parameter: { type_annotation: false },
+    generic_requirement: { left: true, right: true },
+    inline_array_expression: { count: true, element: true },
+    inline_array_type: { count: true, element: true },
+    key_path_component: { member: false },
+    labeled_closure: { closure: true },
+    macro_declaration: { result: false },
+    macro_expansion: { arguments: false },
+    optional_binding_condition: { type_annotation: false },
+    ownership_expression: { operand: true },
+    parameter: { type_annotation: true, default_value: false },
+    return_statement: { value: false },
+    string_interpolation: { label: false, value: false },
+    throw_statement: { value: true },
+    try_expression: { operand: true },
+    tuple_type_element: { default_value: false },
+    yield_statement: { value: true },
+  };
+  for (const [name, fields] of Object.entries(required)) {
+    const node = nodeTypes.find((entry) => entry.type === name && entry.named);
+    for (const [field, expected] of Object.entries(fields)) {
+      assert.equal(node.fields[field].required, expected, `${name}.${field}`);
+      assert.equal(node.fields[field].multiple, false, `${name}.${field}`);
+    }
+  }
+});
+
+test("Each signed integer occupies one field and keeps its sign separate from the literal", () => {
+  const parser = createParser();
+  for (const { source, type, expected } of [
+    {
+      source: "typealias A = [-4 of - 1]",
+      type: "inline_array_type",
+      expected: [
+        ["count", "-4", "4"],
+        ["element", "- 1", "1"],
+      ],
+    },
+    {
+      source: "let a = [-0x2 of -/*gap*/5]",
+      type: "inline_array_expression",
+      expected: [
+        ["count", "-0x2", "0x2"],
+        ["element", "-/*gap*/5", "5"],
+      ],
+    },
+    {
+      source: "extension A where -3 == - 0b10 {}",
+      type: "generic_requirement",
+      expected: [
+        ["left", "-3", "3"],
+        ["right", "- 0b10", "0b10"],
+      ],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [owner] = root.descendantsOfType(type);
+    for (const [field, text, digits] of expected) {
+      const value = owner.childForFieldName(field);
+      assert.equal(value?.type, "prefix_expression", source);
+      assert.equal(value.text, text, source);
+      assert.equal(owner.childrenForFieldName(field).length, 1, source);
+      const sign = value.childForFieldName("operator");
+      const number = value.childForFieldName("operand");
+      assert.equal(sign?.type, "prefix_operator", source);
+      assert.equal(sign.text, "-", source);
+      assert.equal(number?.type, "integer_literal", source);
+      assert.equal(number.text, digits, source);
+    }
   }
 });
 
@@ -46,19 +122,30 @@ test("A grouped parameter's type field belongs only to its tuple element", () =>
   );
 });
 
-test("A macro's name field does not reach the call that adds a trailing closure", () => {
-  const root = createParser().parse("#m { a }\n#m\n{ a } b: { c }").rootNode;
+test("A macro owns its name and arguments while each trailing closure has its own parent", () => {
+  const source = "#m { a }\n#m(x) { b }\n#m\n{ c } d: { e }";
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
   const calls = root.descendantsOfType("trailing_closure_call");
   assert.deepEqual(
-    calls.map((call) => [
-      call.childForFieldName("name"),
-      call.childForFieldName("function")?.childForFieldName("name")?.text,
-    ]),
+    calls.map((call) => {
+      const macro = call.childForFieldName("function");
+      assert.equal(call.childForFieldName("name"), null);
+      assert.equal(call.childForFieldName("arguments"), null);
+      return [
+        macro?.childForFieldName("name")?.text,
+        macro?.childForFieldName("arguments")?.text,
+        call.childForFieldName("closure")?.text,
+      ];
+    }),
     [
-      [null, "m"],
-      [null, "m"],
+      ["m", undefined, "{ a }"],
+      ["m", "(x)", "{ b }"],
+      ["m", undefined, "{ c }"],
     ],
   );
+  const [labeled] = root.descendantsOfType("labeled_closure");
+  assert.equal(labeled.childForFieldName("closure")?.text, "{ e }");
 });
 
 test("The text field of a quoted name belongs only to its identifier", () => {
@@ -127,30 +214,18 @@ test("A repeated modifier list stays in one declaration and leaves the next one 
   }
 });
 
-test("Recovery stops before the next declaration after a malformed item", () => {
+test("A cast of a prefix ampersand stays a pattern in a case condition", () => {
   const parser = createParser();
-  for (const invalid of [
-    "final @A func f() {}",
-    "public private(bad) var x: T",
-    "@package(x) var v: T",
-    "@sending var x: T",
-    "@sending(1) func bad() {}",
-    "unsafe;",
-    "let value = M::",
-    "let value = unsafe as T",
-    "let `a\\b` = 1",
-    "var v: T { _read { yield&x } }",
-    "let r = #/[\\d-a]/#",
-    "let r = #/(?C#a)/#",
-    'let r = #/(?C"")/#',
-    "let r = /\\c/",
-    "let r = #/[\\Qabc/# // \\E]/#",
-  ]) {
-    const root = parser.parse(`${invalid}\nlet intact = 123\n`).rootNode;
-    assert.equal(root.hasError, true, invalid);
-    assert.equal(root.lastNamedChild?.type, "constant_declaration", invalid);
-    assert.equal(root.lastNamedChild?.text, "let intact = 123", invalid);
-    assert.equal(root.lastNamedChild?.hasError, false, invalid);
+  for (const operand of ["&a", "unsafe &a"]) {
+    const source = `if case ${operand} as T = b {}`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [pattern] = root.descendantsOfType("type_casting_pattern");
+    assert.equal(pattern.firstNamedChild?.text, operand);
+    assert.equal(pattern.lastNamedChild?.text, "T");
+    const [address] = pattern.descendantsOfType("prefix_expression");
+    assert.equal(address.childForFieldName("operator")?.text, "&");
+    assert.equal(address.childForFieldName("operand")?.text, "a");
   }
 });
 

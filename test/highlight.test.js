@@ -154,7 +154,7 @@ test("Generic and implicit calls, closure parameters and interpolation labels ha
   const captures = highlight(String.raw`let a = build<T>(value)
 let b = obj.map<Int> { n in n }
 let c = .some(42)
-let d = "\(radix: value, fmt: style)"
+let d = "\(radix /*gap*/: value, fmt: style)\(value)"
 let e = obj
 #if DEBUG
 .run /*gap*/ { x, y in x }
@@ -671,6 +671,22 @@ let e = \.f?.g!`)
       .filter(([, name]) => name === "operator")
       .map(([text]) => text),
     ["+++", "=", "?", "=", "?", "!"],
+  );
+});
+
+test("A key path distinguishes module names, members and tuple indices from captured self", () => {
+  const captures = finalCaptures(
+    "let f = { [weak self] in \\T.M::`prop`.0.self }",
+  );
+  assert.deepEqual(
+    captures.filter(([text]) => ["M", "prop", "0", "self"].includes(text)),
+    [
+      ["self", "variable.builtin"],
+      ["M", "module"],
+      ["prop", "variable.member"],
+      ["0", "number"],
+      ["self", "variable.member"],
+    ],
   );
 });
 

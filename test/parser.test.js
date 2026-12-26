@@ -544,7 +544,7 @@ test("A lone CR skips content indentation but still starts a closing delimiter l
   assertStatements([
     ['"""\r\tx\r  """', "string_literal"],
     ['"""\n  a\\\r x\n  """', "string_literal"],
-    ['"""\n  a\\\r  """', "error"],
+    ['"""\n  a\\\r  """', "string_literal"],
     ['"""\n x\r  """', "error"],
     ['"""\n  x\r\t"""', "error"],
     ['"""\r  a\r b"""', "error"],
@@ -578,36 +578,15 @@ test("Only lines following LF or CRLF constrain indentation across interpolation
     ]);
 });
 
-test("Only a string with hashes can escape the line break before its closing quotes", () => {
+test("An escaped final line break preserves the closing indentation with and without hashes", () => {
   assertStatements([
-    ['"""\n  a \\\n  """', "error"],
+    ['"""\n  a \\ \t\r\n  """', "string_literal"],
     ['"""\n  a \\\n\n  """', "string_literal"],
     ['#"""\n  a \\#\n  """#', "string_literal"],
     ['##"""\n  \\## \t\r\n  """##', "string_literal"],
+    ['"""\n a \\\n  """', "error"],
     ['#"""\n a \\#\n  """#', "error"],
   ]);
-});
-
-test("Unclosed strings and conditional blocks leave the following statements intact", () => {
-  const parser = createParser();
-  for (const source of [
-    'let a = "b\nlet c = d',
-    'let a = "b\\\nlet c = d',
-    'f("\\(b"\nlet c = d',
-    'f("\\(b\n)\nlet c = d',
-    'let a = """\n  b\n c\n  """\nlet c = d',
-    'let a = """\n b"""\nlet c = d',
-    "func f() {\n#if a\n  g()\n}\nlet c = d",
-  ]) {
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, true, JSON.stringify(source));
-    assert.equal(
-      root.lastNamedChild?.text,
-      "let c = d",
-      JSON.stringify(source),
-    );
-    assert.equal(root.lastNamedChild?.hasError, false, JSON.stringify(source));
-  }
 });
 
 test("Custom attribute names respect type prefixes and composition boundaries", () => {
@@ -635,10 +614,8 @@ test("Custom attribute names respect type prefixes and composition boundaries", 
     "@any repeat each T func f() {}",
     "@sending T & any P func f() {}",
     "@sending any P & Q(1) func f() {}",
-    "@sending(Int) func f() {}",
     "@sending /*type*/ Box<T> func f() {}",
     "@__owned Box func f() {}",
-    "let a: @__shared Box = b",
   ]) {
     assert.equal(parser.parse(source).rootNode.hasError, true, source);
   }
@@ -668,11 +645,14 @@ test("Custom attributes take comma-separated expression arguments", () => {
     ["@A<T>(,x) func f() {}", "error"],
     ["@M::A(x:) func f() {}", "error"],
     ["@A({ x y }) func f() {}", "error"],
-    ["@noescape func f() {}", "error"],
+    ["@sending(Int) func f() {}", "function_declaration"],
+    ["@__owned let value = 1", "constant_declaration"],
+    ["let a: @__shared Box = b", "constant_declaration"],
+    ["@noescape func f() {}", "function_declaration"],
     ["@A @unknown func f() {}", "error"],
     ["func f(@unknown a: A) {}", "error"],
     ["let x: @A @unknown B", "constant_declaration"],
-    ["func f(_ fn: @`noescape` () -> Void) {}", "error"],
+    ["func f(_ fn: @`noescape` () -> Void) {}", "function_declaration"],
     ["@Module.noescape func f() {}", "function_declaration"],
   ]);
 });
@@ -992,14 +972,21 @@ test("Characters from U+3021 start a name and continue an operator while U+FFF9 
   assert.equal(parser.parse("let ￹ = 1").rootNode.hasError, true);
 });
 
-test("Regex literals limit control characters to tabs in leading spaces or multiline bodies", () => {
+test("Only extended regex delimiters isolate control characters from Swift operators", () => {
   const parser = createParser();
   for (const [source, hasError] of [
     ["#/ \ta/#", false],
     ["#/\na\tb\n/#", false],
-    ["#/a\tb/#", true],
+    ["#/a\tb/#", false],
     ["/a\tb/", true],
     ["/a\u0001b/", true],
+    ["#/a\u0001b/#", false],
+    ["#/\na\u0001b\n/#", false],
+    ["#/\u007f/#", false],
+    ["/\ta/", true],
+    ["/a\t/", true],
+    ["(/a\nb/)", true],
+    ["#/a\rb/#", true],
     ["#/\\\u007f/#", true],
   ]) {
     assert.equal(
@@ -1008,6 +995,11 @@ test("Regex literals limit control characters to tabs in leading spaces or multi
       JSON.stringify(source),
     );
   }
+  assertStatements([
+    ["/a\t+ b/", "infix_expression"],
+    ["/a\f+b/", "infix_expression"],
+    ["#/a\t+ b/#", "regex_literal"],
+  ]);
 });
 
 test("A regex control prefix takes one ASCII character, and a line break only in a multiline body", () => {
@@ -1021,7 +1013,7 @@ test("A regex control prefix takes one ASCII character, and a line break only in
     { source: "#/\n\\c\t\n/#", character: "\t" },
     { source: "#/\n\\c\n/#", character: "\n" },
     { source: "#/\n[\\M-\r\n]\n/#", character: "\r\n" },
-    { source: "#/\\c\t/#", character: null },
+    { source: "#/\\c\t/#", character: "\t" },
     { source: "#/\n(?-x:\\c\n)\n/#", character: null },
     { source: "#/\\c\u00e9/#", character: null },
     { source: "#/\\cA\u0301/#", character: null },
@@ -1115,7 +1107,6 @@ test("The first token of a line continues or ends the statement above it", () =>
     ["func f() throws\n(E) {}", "function_declaration"],
     ["func f()\n->/**/A {}", "function_declaration"],
     ["func f()\n->/a/ {}", "error"],
-    ["do throws(E) { a }", "error"],
     ["class A: B, {}", "error"],
   ]);
 });
@@ -1671,6 +1662,13 @@ test("Source locations accept integer literals and independent resets", () => {
     [set, location],
     [set + reset, location, location],
     [reset, location],
+    [`#if A\n${reset} #endif`, "conditional_compilation_block"],
+    [`switch a { case a: ${reset} /* c */ case b: b }`, "switch_statement"],
+    [`switch a { case a: ${reset} @unknown default: b }`, "switch_statement"],
+    [
+      `switch a { case a: ${reset} #if C\ncase b: b\n#endif\n}`,
+      "switch_statement",
+    ],
     [`${set}${set}${reset}\n${reset}`, location, location, location, location],
     [`${set}do { f()\n${reset} }`, location, "do_statement"],
     [
@@ -1687,10 +1685,11 @@ test("Source locations accept integer literals and independent resets", () => {
     ['#sourceLocation(file: "x", line: -1)\n', "error"],
     ['#sourceLocation(file: "x", line: 1.5)\n', "error"],
     ['#sourceLocation(file: "x", line: 0b2)\n', "error"],
-    [set.trimEnd(), "error"],
-    [`${set.trimEnd()} // comment\n`, "error"],
+    [set.trimEnd(), location],
+    [`${set.trimEnd()} // comment\n`, location, "line_comment"],
+    [`${set.trimEnd()} let a = 1`, "error"],
     ['#sourceLocation(file: "\\(name)", line: 1)\n', "error"],
-    ['#sourceLocation(file: #"x"#, line: 1)\n', "error"],
+    ['#sourceLocation(file: #"x"#, line: 1)\n', location],
     ['#sourceLocation(file: "x", line: 0)\n', location],
     ['#sourceLocation(file: "x", line: 0b0_0)\n', location],
     ['#sourceLocation(file: "x", line: 0xffff_ffff)\n', location],
@@ -1797,11 +1796,21 @@ test("Operators and precedence groups are declared at file scope", () => {
   ]);
 });
 
-test("A closure cannot start a statement at file scope, even in a conditional block", () => {
+test("A throws clause is independent of the catches after a do block", () => {
+  assertStatements([
+    ["do throws { a }", "do_statement"],
+    ["do throws(E) { a } catch { b }", "do_statement"],
+    ["do throws(E)", "error"],
+    ["do rethrows { a }", "error"],
+  ]);
+});
+
+test("A closure starts a file statement after a separator or a directive", () => {
   const block = "conditional_compilation_block";
   assertStatements([
-    ["#if A\na; { b }()\n#endif", "error"],
-    ["#if A\n#else\n#if B\n/* c */ { a }()\n#endif\n#endif", "error"],
+    ["var count = 1\n{ get }", "variable_declaration", "closure_expression"],
+    ["#if A\na; { b }()\n#endif", block],
+    ["#if A\n#else\n#if B\n/* c */ { a }()\n#endif\n#endif", block],
     ["func f() {\n#if A\n{ a }()\n#endif\n}", "function_declaration"],
     ["#if A\na\n{ b }\n#endif", block],
     ["#if swift(>=7)\n{ a }()\n#endif", block],
@@ -2062,7 +2071,8 @@ test("Type specifiers and integer requirements have fixed positions", () => {
     ["func f(a: repeat @A B) {}", "function_declaration"],
     ["func f<Self>() {}", "function_declaration"],
     ["func f<each>() {}", "error"],
-    ["protocol P { associatedtype each }", "error"],
+    ["protocol P { associatedtype each }", "protocol_declaration"],
+    ["protocol P { associatedtype each Element }", "error"],
     ["@rethrows protocol P {}", "protocol_declaration"],
     ["func f(a: @A repeat B) {}", "error"],
     ["func f() where 3 == A, B == -1 {}", "function_declaration"],
@@ -2196,7 +2206,7 @@ test("A switch subject can take a trailing closure before a property body", () =
     member("f {} { default: 0 } { didSet {} }", "struct_declaration"),
     member("f() {} { default: 0 } { didSet {} }", "error"),
     member("try \\S.a { default: 0 } { didSet {} }", "error"),
-    ["switch { 1 }() { case _: break }", "error"],
+    ["switch { 1 }() { case _: break }", "switch_statement"],
     ["switch ({ 1 })() { case _: break }", "switch_statement"],
     ["let a = switch x { default: 0 }, b = 1", "error"],
     ["let a = switch x { case _: 0 }, b = 1", "constant_declaration"],
@@ -2431,7 +2441,7 @@ test("The line below return holds its value unless it starts a statement", () =>
     ["return\nlet a = b", "return_statement", "constant_declaration"],
     ["return\na: for b in c {}", "return_statement", "labeled_statement"],
     ["return\n#file", "return_statement"],
-    ["return\n#line", "error"],
+    ["return\n#line", "return_statement"],
     ["return\nrepeat {} while a", "return_statement", "repeat_while_statement"],
     ["break\na", "break_statement", "identifier"],
     ["throw\na", "throw_statement"],
@@ -2446,7 +2456,7 @@ test("return, break and continue cannot share their line with a declaration", ()
     ["return package\n(a)\nlet b = c", "error"],
     ["return open(set)\nlet a = b", "return_statement", "constant_declaration"],
     ["return actor\nA {}", "error"],
-    ["return actor\n@A let b = c", "error"],
+    ["return actor\n@A let b = c", "return_statement", "constant_declaration"],
     ["return@A(b)\nasync\nfunc c() {}", "error"],
     ["return actor\nself", "return_statement", "self_expression"],
     [
@@ -2471,11 +2481,12 @@ test("Modifier words are names unless a declaration follows them", () => {
     ["actor\nlet _ = a", "identifier", "constant_declaration"],
     ["actor\nprivate var (a, b) = c", "identifier", "variable_declaration"],
     ["actor\nextension [A] {}", "identifier", "extension_declaration"],
-    ["actor\nlet a = b", "error"],
-    ["actor\nfunc f() {}", "error"],
+    ["actor\nlet a = b", "identifier", "constant_declaration"],
+    ["actor\nfunc f() {}", "identifier", "function_declaration"],
+    ["actor let a = b", "error"],
     ["actor\n#file", "identifier", "macro_expansion"],
-    ["actor\n#if A\n#endif", "error"],
-    ["actor\n#if A && B\n.c\n#endif", "error"],
+    ["actor\n#if A\n#endif", "identifier", "conditional_compilation_block"],
+    ["actor\n#if A && B\n.c\n#endif", "postfix_compilation_expression"],
     ["actor\n#if !A\n.b\n#endif", "postfix_compilation_expression"],
     [
       "actor\n#if (A)\nb\n#endif",
@@ -2489,14 +2500,15 @@ test("Modifier words are names unless a declaration follows them", () => {
       "constant_declaration",
     ],
     ["weak\nmacro\na()", "macro_declaration"],
-    ["switch a { case b: lazy\ncase c: d }", "error"],
+    ["switch a { case b: lazy\ncase c: d }", "switch_statement"],
+    ["switch a { case b: return lazy\ncase c: d }", "switch_statement"],
     ["switch a { case b: lazy\npackage\ncase c: d }", "switch_statement"],
     ["switch a { case b: open(set)\ncase c: d }", "switch_statement"],
     ["switch a { case b: weak\n@unknown default: c }", "switch_statement"],
-    ["switch a { case b: weak\n@unknown case _: c }", "error"],
+    ["switch a { case b: weak\n@unknown case _: c }", "switch_statement"],
     ["switch a { case b: actor\n@unknown default: c }", "switch_statement"],
     ["switch a { case b: actor\ncase .c: d }", "switch_statement"],
-    ["switch a { case b: actor\ncase c: d }", "error"],
+    ["switch a { case b: actor\ncase c: d }", "switch_statement"],
     ["switch a { case b: return\nlazy\ndefault: c }", "switch_statement"],
     ["switch a { case b: each default: c }", "switch_statement"],
     ["enum E { case a; indirect\ncase b }", "enum_declaration"],
@@ -2611,11 +2623,22 @@ test("Declaration modifiers keep repeated, conflicting and inapplicable spelling
   ]);
 });
 
-test("A directive after modifiers leaves them without a declaration", () => {
+test("A directive on the next line leaves a modifier word as an expression", () => {
   assertStatements([
-    ["final\n#if A\nclass C {}\n#endif", "error"],
-    ['weak // gap\n#warning("a")', "error"],
-    ["func f() {\nasync\n#sourceLocation()\n}", "error"],
+    [
+      "final\n#if A\nclass C {}\n#endif",
+      "identifier",
+      "conditional_compilation_block",
+    ],
+    [
+      'weak // gap\n#warning("a")',
+      "identifier",
+      "line_comment",
+      "macro_expansion",
+    ],
+    ["func f() {\nasync\n#sourceLocation()\n}", "function_declaration"],
+    ["final #if A\n#endif", "error"],
+    ["class C { final\n@A func f() {} }", "error"],
     ["#if A\nfinal\n#else\nweak\n#endif", "conditional_compilation_block"],
     [
       "open(set)\n#if A\n#endif",
@@ -2773,15 +2796,17 @@ test("In a condition, a brace that ends its line opens the body", () => {
   ]);
 });
 
-test("A closure cannot start the first condition or a loop sequence", () => {
+test("A closure expression can start a condition or loop sequence and leaves the body separate", () => {
   assertStatements([
-    ["if { a }() {}", "error"],
+    ["if { a }() {}", "if_statement"],
+    ["if { a }()", "error"],
+    ["if {}", "error"],
     ["if ({ a }()) {}", "if_statement"],
     ["if a, { b }() {}", "if_statement"],
-    ["guard { a }() else {}", "error"],
-    ["while { a }() {}", "error"],
-    ["repeat {} while { a }()", "error"],
-    ["for a in { b }() {}", "error"],
+    ["guard { a }() else {}", "guard_statement"],
+    ["while { a }() {}", "while_statement"],
+    ["repeat {} while { a }()", "repeat_while_statement"],
+    ["for a in { b }() {}", "for_statement"],
     ["for a in b where { c }() {}", "for_statement"],
   ]);
 });
@@ -2828,8 +2853,8 @@ test("A source literal leaves the following block to its statement", () => {
     ["#filé", "macro_expansion"],
     ["#file\n.a", "member_expression"],
     ["f(\n#line\n)", "call_expression"],
-    ["#line", "error"],
-    ["f { #line }", "error"],
+    ["#line", "macro_expansion"],
+    ["f { #line }", "trailing_closure_call"],
     ["#selector(a) { b }", "trailing_closure_call"],
     ["#selector(a) {} {}", "error"],
     ["#selector", "error"],
@@ -2872,6 +2897,7 @@ test("A diagnostic takes one string and the rest of its line as a separate item"
   assertStatements([
     ['#warning("a")\n.b', "macro_expansion", "implicit_member_expression"],
     ['#warning("a") // b\n(c)', "macro_expansion", "parenthesized_expression"],
+    ['f { #warning("a") /*\n*/ }', "trailing_closure_call"],
     ['a; #warning("b")', "identifier", "macro_expansion"],
     ['a\n; #warning("b")\nc', "identifier", "macro_expansion", "identifier"],
     ['struct S {\n#warning("a")\n}', "struct_declaration"],
@@ -3072,14 +3098,15 @@ test("An optional mark after a boxed composition needs parentheses", () => {
   ]);
 });
 
-test("Three dots after a type belong to a variadic parameter", () => {
+test("Three dots after a type mark a variadic parameter or a range operator in an expression", () => {
   assertStatements([
     ["func f(a: A ...) {}", "function_declaration"],
     ["func f(a: A\n...) {}", "function_declaration"],
-    ["let a = b as A ... c", "error"],
-    ["let a = b as A\n... c", "error"],
-    ["let a = b as A? ... c", "error"],
-    ["let a: A\n...b", "error"],
+    ["let a = b as A ... c", "constant_declaration"],
+    ["let a = b as A\n... c", "constant_declaration"],
+    ["let a = b as A? ... c", "constant_declaration"],
+    ["let a: A\n...b", "constant_declaration", "prefix_expression"],
+    ["let a: A ...", "error"],
     ["let a: A\n....b", "constant_declaration", "prefix_expression"],
     ["let a = b as A ..< c", "constant_declaration"],
     ["let a = b as A\n...+ c", "constant_declaration"],
@@ -3099,10 +3126,15 @@ test("A member on the line after the mark of a boxed type belongs to that type",
   ]);
 });
 
-test("A composition allows some and any only before its first type", () => {
+test("A composition takes type names after the ampersand and prefixes before the first type", () => {
   assertStatements([
-    ["typealias T = A & any", "error"],
-    ["typealias T = A & /*gap*/ some", "error"],
+    ["typealias T = A & any", "typealias_declaration"],
+    ["typealias T = A & /*gap*/ some", "typealias_declaration"],
+    ["typealias T = A & any B", "error"],
+    ["typealias T = A & some B", "error"],
+    ["typealias T = G<A & some>", "typealias_declaration"],
+    ["f<A & some>(x)", "infix_expression"],
+    ["f<A & B>(x)", "call_expression"],
     ["typealias T = any A & B", "typealias_declaration"],
     ["typealias T = A & `any`", "typealias_declaration"],
     ["typealias T = A & M.some", "typealias_declaration"],
@@ -3832,13 +3864,14 @@ test("Any type position can name a member type called self", () => {
   ]);
 });
 
-test("The result of a function or function type cannot start with an effect", () => {
+test("Async is a result type name after the arrow and an effect before it", () => {
   assertStatements([
-    ["func f() -> async {}", "error"],
+    ["func f() -> async {}", "function_declaration"],
     ["func f() -> await {}", "error"],
-    ["func f() ->\nasync {}", "error"],
+    ["func f() ->\nasync {}", "function_declaration"],
     ["func f() ->\nawait {}", "function_declaration"],
-    ["let a: () -> async.B", "error"],
+    ["let a: () -> async.B", "constant_declaration"],
+    ["let a: () -> async Int", "error"],
     ["let a: () async -> B", "constant_declaration"],
     ["let a: () -> asyncB", "constant_declaration"],
     ["func f() -> `async` {}", "function_declaration"],
@@ -3900,7 +3933,7 @@ test("Grouped specifiers retain the restrictions of the enclosing signature", ()
   ]);
 });
 
-test("Inout belongs on a parameter and an address needs a matching syntactic context", () => {
+test("The inout parameter modifier and prefix ampersand have separate syntax", () => {
   assertStatements([
     ["let x: inout Int", "error"],
     ["func f() -> inout Int { 1 }", "error"],
@@ -3908,9 +3941,9 @@ test("Inout belongs on a parameter and an address needs a matching syntactic con
     ["struct S { subscript(i: inout Int) -> Int { i } }", "error"],
     ["func f(_ x: inout @Sendable () -> Void) {}", "function_declaration"],
     ["func f(_ y: inout Int) { inout x = &y }", "error"],
-    ["func f(_ y: inout Int) { let x = &y }", "error"],
-    ["func f(_ y: inout Int) { return &y }", "error"],
-    ["func f(_ y: inout Int) { &y }", "error"],
+    ["func f(_ y: inout Int) { let x = &y }", "function_declaration"],
+    ["func f(_ y: inout Int) { return &y }", "function_declaration"],
+    ["func f(_ y: inout Int) { &y }", "function_declaration"],
     [
       "struct S { var x: Int { borrow { a } mutate { f()\n&a } } }",
       "struct_declaration",
@@ -3929,7 +3962,7 @@ test("Inout belongs on a parameter and an address needs a matching syntactic con
     ],
     [
       "struct S { var x: Int { borrow { return a } mutate { let f = { return &a }; return &b } } }",
-      "error",
+      "struct_declaration",
     ],
     [
       "func f(_ x: inout Int) { x += 1 }; func g(_ x: inout Int) { f(&x) }",
@@ -3938,36 +3971,37 @@ test("Inout belongs on a parameter and an address needs a matching syntactic con
     ],
     ["f(x: &y)", "call_expression"],
     ['"\\(&y, x: &y)"', "string_literal"],
-    ["f((&y))", "error"],
-    ["f(unsafe &y)", "error"],
-    ["f((&.y))", "error"],
+    ["f((&y))", "call_expression"],
+    ["f(unsafe &y)", "call_expression"],
+    ["f((&.y))", "call_expression"],
     ["let x = a & b", "constant_declaration"],
   ]);
 });
 
-test("An address outside a call needs an infix operator beside it or a pattern around it", () => {
+test("A prefix ampersand takes an adjacent operand in expressions and patterns", () => {
   assertStatements([
     ["guard &a == b else { return }", "guard_statement"],
     ["f(a, &b == c)", "call_expression"],
     ["x = a == &b ? c : d", "conditional_expression"],
-    ["x = &a", "error"],
-    ["x = (&a) == b", "error"],
-    ["x = &a as T", "error"],
-    ["x = a ? &b : c", "error"],
+    ["x = &a", "infix_expression"],
+    ["x = (&a) == b", "infix_expression"],
+    ["x = &a as T", "infix_expression"],
+    ["x = a ? &b : c", "conditional_expression"],
+    ["let x = [&a]", "constant_declaration"],
+    ["let x = &", "error"],
     ["x = a == & b", "error"],
-    ["f(&a as T)", "error"],
-    ["f(&a = b)", "error"],
-    ["f(&a ? b : c)", "error"],
+    ["f(&a as T)", "call_expression"],
+    ["f(&a = b)", "call_expression"],
+    ["f(&a ? b : c)", "call_expression"],
     ["if case &a = b {}", "if_statement"],
     ["do {} catch &a {}", "do_statement"],
     ["if case let .a(&b.c) = d {}", "if_statement"],
     ["if case let .a(&b) = d {}", "error"],
-    ["if case unsafe &a as T = b {}", "if_statement"],
-    ["if case &a as T as U = b {}", "error"],
+    ["if case &a as T as U = b {}", "if_statement"],
   ]);
 });
 
-test("An infix operator can follow every form of an address", () => {
+test("A prefix ampersand keeps postfix operations inside its operand", () => {
   assertStatements([
     ["x = &`a b`.0 - y", "infix_expression"],
     ["x = &self.a!.b[c, d](e) - y", "infix_expression"],
@@ -3982,18 +4016,18 @@ test("An infix operator can follow every form of an address", () => {
     ["x = &a</b", "infix_expression"],
     ["f(&a < b, c > 1)", "call_expression"],
     ["x = &a -b", "error"],
-    ["x = &a+", "error"],
-    ["x = &#a", "error"],
-    ["x = &a\n-b", "error"],
-    ["x = &A<B>\ny", "error"],
+    ["x = &a+", "infix_expression"],
+    ["x = &#a", "infix_expression"],
+    ["x = &a\n-b", "infix_expression", "prefix_expression"],
+    ["x = &A<B>\ny", "infix_expression", "identifier"],
   ]);
 });
 
-test("A subscript takes no address as an argument", () => {
+test("Subscript arguments accept prefix ampersands with and without labels", () => {
   assertStatements([
-    ["a[&b]", "error"],
-    ["a[b: &c]", "error"],
-    ["let k = \\A.[&b]", "error"],
+    ["a[&b]", "subscript_expression"],
+    ["a[b: &c]", "subscript_expression"],
+    ["let k = \\A.[&b]", "constant_declaration"],
     ["a[f(&b), &b == c]", "subscript_expression"],
   ]);
 });

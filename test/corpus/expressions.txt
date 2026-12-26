@@ -175,14 +175,14 @@ let f: @concurrent(Int)async->Int = { @concurrent(x: Int) async -> Int in x }
           (attribute
             name: (type_identifier
               name: (identifier)))
-          (closure_parameter_clause
+          parameters: (closure_parameter_clause
             (closure_parameter
               name: (identifier)
-              (type_annotation
+              type_annotation: (type_annotation
                 type: (type_identifier
                   name: (identifier)))))
           (function_effects)
-          (return_clause
+          result: (return_clause
             type: (type_identifier
               name: (identifier))))
         (identifier)))))
@@ -206,9 +206,9 @@ let k = \[String: [Int]].values.first?[0]
             element: (type_identifier
               name: (identifier))))
         (key_path_component
-          (identifier))
+          member: (identifier))
         (key_path_component
-          (identifier)
+          member: (identifier)
           (key_path_subscript
             (argument
               value: (integer_literal
@@ -233,15 +233,15 @@ let p = \..0
           member: (type_identifier
             name: (identifier)))
         (key_path_component
-          (identifier))
+          member: (identifier))
         (key_path_component
-          (identifier)))))
+          member: (identifier)))))
   (constant_declaration
     (pattern_binding
       pattern: (identifier)
       value: (key_path_expression
         (key_path_component
-          (integer_literal
+          member: (integer_literal
             (decimal_digits)))))))
 
 ==================
@@ -257,15 +257,15 @@ let f = { (n: Int) async throws -> Int in n }
       pattern: (identifier)
       value: (closure_expression
         (closure_signature
-          (closure_parameter_clause
+          parameters: (closure_parameter_clause
             (closure_parameter
               name: (identifier)
-              (type_annotation
+              type_annotation: (type_annotation
                 type: (type_identifier
                   name: (identifier)))))
           (function_effects
             (throws_clause))
-          (return_clause
+          result: (return_clause
             type: (type_identifier
               name: (identifier))))
         (identifier)))))
@@ -462,16 +462,16 @@ f {} a: {} `b c`: {} _: {} for: {}
     closure: (closure_expression)
     (labeled_closure
       label: (identifier)
-      (closure_expression))
+      closure: (closure_expression))
     (labeled_closure
       label: (identifier
         text: (identifier_text))
-      (closure_expression))
+      closure: (closure_expression))
     (labeled_closure
-      (closure_expression))
+      closure: (closure_expression))
     (labeled_closure
       label: (identifier)
-      (closure_expression))))
+      closure: (closure_expression))))
 
 ==================
 A next-line trailing closure stays attached to its callee
@@ -489,13 +489,19 @@ perform
       (identifier))))
 
 ==================
-A top-level statement cannot start with a closure
-:error
+A closure call starts a file statement after a comment
 ==================
 /* header */ { 1 }()
 ---
 
-
+(source_file
+  (block_comment
+    (comment_text))
+  (call_expression
+    function: (closure_expression
+      (integer_literal
+        (decimal_digits)))
+    arguments: (argument_clause)))
 
 ==================
 A closure can start a local expression statement
@@ -562,10 +568,10 @@ let f = { [] (values: Int...) in values }
       value: (closure_expression
         (closure_signature
           (capture_list)
-          (closure_parameter_clause
+          parameters: (closure_parameter_clause
             (closure_parameter
               name: (identifier)
-              (type_annotation
+              type_annotation: (type_annotation
                 type: (type_identifier
                   name: (identifier))))))
         (identifier)))))
@@ -780,8 +786,8 @@ let f = { [x=y] in x }
         (closure_signature
           (capture_list
             (capture_item
-              (identifier)
-              (identifier))))
+              name: (identifier)
+              value: (identifier))))
         (identifier)))))
 
 ==================
@@ -812,7 +818,7 @@ let f = { copy in consume copy }
         (closure_signature
           (identifier))
         (ownership_expression
-          (identifier))))))
+          operand: (identifier))))))
 
 ==================
 Borrow is not an ownership expression prefix
@@ -864,9 +870,9 @@ let f = { [unowned(safe) a, unowned (unsafe) b] in a }
         (closure_signature
           (capture_list
             (capture_item
-              (identifier))
+              name: (identifier))
             (capture_item
-              (identifier))))
+              name: (identifier))))
         (identifier)))))
 
 ==================
@@ -878,8 +884,8 @@ try await unsafe read(x).value + y
 (source_file
   (infix_expression
     operand: (try_expression
-      (await_expression
-        (unsafe_expression
+      operand: (await_expression
+        operand: (unsafe_expression
           operand: (member_expression
             base: (call_expression
               function: (identifier)
@@ -949,12 +955,12 @@ var a: B = unsafe { didSet {} }
   (unsafe_expression
     operand: (closure_expression))
   (for_statement
-    (identifier)
+    pattern: (identifier)
     sequence: (unsafe_expression
       operand: (identifier))
     body: (code_block))
   (for_statement
-    (identifier)
+    pattern: (identifier)
     sequence: (identifier)
     body: (code_block))
   (variable_declaration
@@ -1329,22 +1335,39 @@ let a: P &Q
 
 
 ==================
-An interpolation cannot refer to an operator
-:error
+An operator can be the only interpolation argument
 ==================
 "\(+)"
 ---
 
-
+(source_file
+  (string_literal
+    (string_open)
+    (string_interpolation
+      (interpolation_open
+        (interpolation_prefix))
+      value: (operator_reference)
+      (interpolation_close))
+    (string_close)))
 
 ==================
-A labeled interpolation argument cannot refer to an operator
-:error
+A labeled final interpolation argument keeps its operator reference
 ==================
 "\(a, b: +)"
 ---
 
-
+(source_file
+  (string_literal
+    (string_open)
+    (string_interpolation
+      (interpolation_open
+        (interpolation_prefix))
+      value: (identifier)
+      (argument
+        label: (identifier)
+        value: (operator_reference))
+      (interpolation_close))
+    (string_close)))
 
 ==================
 Function types in array initializers retain their parameters, effects and result
@@ -1437,20 +1460,20 @@ f(repeat each a + b, try repeat g(each c))
     arguments: (argument_clause
       (argument
         value: (ownership_expression
-          (infix_expression
+          operand: (infix_expression
             operand: (ownership_expression
-              (identifier))
+              operand: (identifier))
             operator: (infix_operator)
             operand: (identifier))))
       (argument
         value: (try_expression
-          (ownership_expression
-            (call_expression
+          operand: (ownership_expression
+            operand: (call_expression
               function: (identifier)
               arguments: (argument_clause
                 (argument
                   value: (ownership_expression
-                    (identifier)))))))))))
+                    operand: (identifier)))))))))))
 
 ==================
 A compilation condition selects the value of a branch
@@ -1527,7 +1550,7 @@ default:
               pattern: (identifier)
               value: (identifier)))
           (throw_statement
-            (identifier)))))))
+            value: (identifier)))))))
 
 ==================
 A cast follows a conditional expression and the keyword before it
@@ -1553,7 +1576,7 @@ a = try if b { c } else { d } as E
     operand: (identifier)
     operator: (infix_operator)
     operand: (try_expression
-      (if_expression
+      operand: (if_expression
         conditions: (condition_list
           (identifier))
         consequence: (code_block
@@ -1585,7 +1608,7 @@ switch e { case &a, (&b, 1), .c(&d): f }
     operand: (identifier)
     operator: (infix_operator)
     operand: (try_expression
-      (prefix_expression
+      operand: (prefix_expression
         operator: (prefix_operator)
         operand: (member_expression
           base: (identifier)
@@ -1651,7 +1674,7 @@ a(c:)()
     arguments: (argument_clause))
   (key_path_expression
     (key_path_component
-      (identifier)
+      member: (identifier)
       (argument_names
         (argument_label
           (identifier))))))

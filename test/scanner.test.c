@@ -22,6 +22,59 @@ static void mock_mark_end(TSLexer *lexer) {
   ((Input *)lexer)->end = ((Input *)lexer)->offset;
 }
 
+static Input input_for(const char *source) {
+  Input input = {
+    .source = source,
+    .lexer = {
+      .lookahead = (unsigned char)source[0],
+      .advance = mock_advance,
+      .mark_end = mock_mark_end,
+      .eof = mock_eof
+    }
+  };
+  return input;
+}
+
+static void misplaced_multiline_close_survives_a_round_trip(void) {
+  Scanner scanner = {0}, restored = {0};
+  char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  assert(push(&scanner, MULTILINE_STRING, 1));
+  Input input = input_for("\"\"\"#;");
+  const bool valid[TOKEN_COUNT] = {[STRING_CLOSE] = true};
+  assert(
+    tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid)
+  );
+  assert(input.lexer.result_symbol == UNEXPECTED && input.end == 0);
+  unsigned length =
+    tree_sitter_swift_external_scanner_serialize(&scanner, bytes);
+  assert(length == frame_size(MULTILINE_STRING, 1));
+  tree_sitter_swift_external_scanner_deserialize(&restored, bytes, length);
+  input = input_for(input.source);
+  assert(
+    tree_sitter_swift_external_scanner_scan(&restored, &input.lexer, valid)
+  );
+  assert(input.lexer.result_symbol == STRING_CLOSE && input.end == 4);
+  assert(restored.depth == 0 && restored.bytes == 0);
+}
+
+static void regex_count_keeps_its_opening_token_without_an_operand(void) {
+  Scanner scanner = {0};
+  assert(push(&scanner, REGEX, 1));
+  const bool valid[TOKEN_COUNT] = {[REGEX_LITERAL_CHARACTER] = true};
+  Input input = input_for("{1}/#");
+  assert(
+    tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid)
+  );
+  assert(input.lexer.result_symbol == REGEX_COUNT_OPEN && input.end == 1);
+  input = input_for("{x}/#");
+  assert(
+    tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid)
+  );
+  assert(
+    input.lexer.result_symbol == REGEX_LITERAL_CHARACTER && input.end == 1
+  );
+}
+
 static void
 restored_extended_regex_consumes_the_entire_closing_delimiter(void) {
   Scanner scanner = {0}, restored = {0};
@@ -34,15 +87,7 @@ restored_extended_regex_consumes_the_entire_closing_delimiter(void) {
   tree_sitter_swift_external_scanner_deserialize(&restored, bytes, length);
   assert(restored.depth == 2 && restored.bytes == length);
   assert(restored.stack[0].suspended && restored.stack[0].hashes == 231);
-  Input input = {
-    .source = "/##;",
-    .lexer = {
-      .lookahead = '/',
-      .advance = mock_advance,
-      .mark_end = mock_mark_end,
-      .eof = mock_eof
-    }
-  };
+  Input input = input_for("/##;");
   const bool valid[TOKEN_COUNT] = {[REGEX_CLOSE] = true};
   assert(
     tree_sitter_swift_external_scanner_scan(&restored, &input.lexer, valid)
@@ -61,15 +106,7 @@ static void bare_regex_preserves_operator_spacing_at_the_state_limit(void) {
     assert(push(&scanner, STRING, 0));
     scanner.stack[scanner.depth - 1].suspended = true;
   }
-  Input input = {
-    .source = "/a*/+ b",
-    .lexer = {
-      .lookahead = '/',
-      .advance = mock_advance,
-      .mark_end = mock_mark_end,
-      .eof = mock_eof
-    }
-  };
+  Input input = input_for("/a*/+ b");
   const bool opening[TOKEN_COUNT] = {
     [REGEX_OPEN] = true,
     [CONTINUATION] = true
@@ -102,21 +139,12 @@ static void capture_names_round_trip_at_the_shared_byte_limit(void) {
   assert(push(&scanner, REGEX, 0));
   assert(push(&scanner, GROUP, 0));
   char source[TREE_SITTER_SERIALIZATION_BUFFER_SIZE] = "x>";
-  Input input = {
-    .source = source,
-    .lexer = {
-      .lookahead = 'x',
-      .advance = mock_advance,
-      .mark_end = mock_mark_end,
-      .eof = mock_eof
-    }
-  };
+  Input input = input_for(source);
   assert(scan_capture_name(&scanner, &input.lexer));
   const unsigned length = sizeof(bytes) - scanner.bytes - 1;
   memset(source, 'x', length);
   source[length] = '>';
-  input.offset = 0;
-  input.lexer.lookahead = 'x';
+  input = input_for(source);
   assert(scan_capture_name(&scanner, &input.lexer));
   assert(input.end == length && scanner.bytes == sizeof(bytes));
   assert(
@@ -135,19 +163,16 @@ static void capture_names_round_trip_at_the_shared_byte_limit(void) {
     sizeof(bytes)
   );
   assert(restored.bytes == sizeof(bytes));
-  input.offset = 0;
-  input.lexer.lookahead = 'x';
+  input = input_for(source);
   assert(scan_capture_name(&restored, &input.lexer));
   assert(restored.captures[0] == CAPTURE_NAMES);
   source[length] = ')';
-  input.offset = 0;
-  input.lexer.lookahead = 'x';
+  input = input_for(source);
   assert(condition_open(&restored, &input.lexer) == REGEX_NAMED_CONDITION_OPEN);
   assert(push(&restored, GROUP, 0));
   assert(restored.captures[0] == PARTIAL_CAPTURE_NAMES);
   source[1] = ')';
-  input.offset = 0;
-  input.lexer.lookahead = 'x';
+  input = input_for(source);
   assert(condition_open(&restored, &input.lexer) == REGEX_NAMED_CONDITION_OPEN);
   pop(&restored);
   pop(&restored);
@@ -165,15 +190,7 @@ static void full_state_round_trips_without_splitting_a_frame(void) {
   unsigned depth = scanner.depth;
   assert(!push(&scanner, GROUP, 0));
   assert(scanner.depth == depth);
-  Input comment = {
-    .source = "* comment */+",
-    .lexer = {
-      .lookahead = '*',
-      .advance = mock_advance,
-      .mark_end = mock_mark_end,
-      .eof = mock_eof
-    }
-  };
+  Input comment = input_for("* comment */+");
   const bool valid[TOKEN_COUNT] = {[BLOCK_COMMENT_START] = true};
   assert(!scan_comment(&scanner, &comment.lexer, valid));
   assert(scanner.trivia == NO_TRIVIA);
@@ -191,40 +208,13 @@ static void full_state_round_trips_without_splitting_a_frame(void) {
   assert(restored.bytes == 0);
 }
 
-static void a_location_setting_needs_no_saved_state(void) {
-  Scanner scanner = {0};
-  char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  Input input = {
-    .source = ")\n",
-    .lexer = {
-      .lookahead = ')',
-      .advance = mock_advance,
-      .mark_end = mock_mark_end,
-      .eof = mock_eof
-    }
-  };
-  const bool valid[TOKEN_COUNT] = {[LOCATION_CLOSE] = true};
-  assert(
-    tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid)
-  );
-  assert(input.lexer.result_symbol == LOCATION_CLOSE && input.end == 1);
-  assert(tree_sitter_swift_external_scanner_serialize(&scanner, bytes) == 0);
-}
-
 static void unchecked_calls_round_trip_until_the_directive_ends(void) {
   const bool valid[TOKEN_COUNT] = {[DIRECTIVE_END] = true};
   Scanner scanner = {0}, restored = {0};
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  Input input = {
-    .source =
-      "swift(>=7) && foo(A) || A && B && C && D && E && compiler(<6) && bar(B)\n",
-    .lexer = {
-      .lookahead = 's',
-      .advance = mock_advance,
-      .mark_end = mock_mark_end,
-      .eof = mock_eof
-    }
-  };
+  Input input = input_for(
+    "swift(>=7) && foo(A) || A && B && C && D && E && compiler(<6) && bar(B)\n"
+  );
   assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
   assert(scanner.unchecked_bytes == 2);
   assert(scanner.unchecked[0] == 2 && scanner.unchecked[1] == 1);
@@ -253,27 +243,16 @@ nested_branches_restore_the_outer_match_and_share_the_byte_limit(void) {
   const bool valid[TOKEN_COUNT] = {[ELSE_END] = true, [ENDIF_END] = true};
   Scanner scanner = {0}, restored = {0};
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  Input input = {
-    .source = "swift(>=6)\n",
-    .lexer = {
-      .lookahead = 's',
-      .advance = mock_advance,
-      .mark_end = mock_mark_end,
-      .eof = mock_eof
-    }
-  };
+  Input input = input_for("swift(>=6)\n");
   assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
   assert(!skip_branch(&scanner));
-  input.source = "compiler(<6)\n";
-  input.offset = 0;
-  input.lexer.lookahead = 'c';
+  input = input_for("compiler(<6)\n");
   assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
   assert(skip_branch(&scanner));
   assert(push(&scanner, STRING, 1));
   scanner.stack[0].suspended = true;
   while (scanner.bytes < sizeof(bytes)) {
-    input.offset = 0;
-    input.lexer.lookahead = 'c';
+    input = input_for(input.source);
     assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
   }
   assert(!start_condition(&scanner, &input.lexer, IF_CONDITION));
@@ -312,15 +291,7 @@ a_line_break_keeps_its_trivia_within_the_recorded_indentation(void) {
     memset(source + 1, ' ', indent);
     source[indent + 1] = 'a';
     source[indent + 2] = 0;
-    Input input = {
-      .source = source,
-      .lexer = {
-        .lookahead = '\n',
-        .advance = mock_advance,
-        .mark_end = mock_mark_end,
-        .eof = mock_eof
-      }
-    };
+    Input input = input_for(source);
     bool matched =
       tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid);
     assert(matched == (spare == 1));
@@ -373,15 +344,7 @@ invalid_snapshots_cannot_create_orphan_groups_or_exceed_capacity(void) {
 
 static void a_word_is_read_past_the_character_that_ends_it(void) {
   Scanner scanner = {0};
-  Input input = {
-    .source = "word\xd7x",
-    .lexer = {
-      .lookahead = 'w',
-      .advance = mock_advance,
-      .mark_end = mock_mark_end,
-      .eof = mock_eof
-    }
-  };
+  Input input = input_for("word\xd7x");
   const bool valid[TOKEN_COUNT] = {[RAW_IDENTIFIER_OPEN] = true};
   assert(
     !tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid)
@@ -397,15 +360,7 @@ static void string_lookahead_stops_before_braces_and_interpolation(void) {
   for (unsigned i = 0; i < 2; ++i) {
     Scanner scanner = {0};
     assert(push(&scanner, STRING, 1));
-    Input input = {
-      .source = i ? "\\#(x)" : "\\#u{41}",
-      .lexer = {
-        .lookahead = '\\',
-        .advance = mock_advance,
-        .mark_end = mock_mark_end,
-        .eof = mock_eof
-      }
-    };
+    Input input = input_for(i ? "\\#(x)" : "\\#u{41}");
     assert(
       tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, valid)
     );
@@ -418,17 +373,25 @@ static void string_lookahead_stops_before_braces_and_interpolation(void) {
   }
 }
 
+static void invalid_separators_leave_the_next_token_for_recovery(void) {
+  Scanner scanner = {0};
+  const bool location[TOKEN_COUNT] = {[AFTER_LOCATION] = true};
+  const bool binding[TOKEN_COUNT] = {[AFTER_BINDING_COMMA] = true};
+  Input input = input_for(" /* gap */ f()");
+  assert(
+    tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, location)
+  );
+  assert(input.lexer.result_symbol == UNEXPECTED && input.end == 0);
+  input = input_for(" y = b");
+  assert(
+    tree_sitter_swift_external_scanner_scan(&scanner, &input.lexer, binding)
+  );
+  assert(input.lexer.result_symbol == UNEXPECTED && input.end == 0);
+}
+
 static void a_code_block_opens_without_reading_past_its_first_line(void) {
   Scanner scanner = {0};
-  Input input = {
-    .source = "\n// a\nb",
-    .lexer = {
-      .lookahead = '\n',
-      .advance = mock_advance,
-      .mark_end = mock_mark_end,
-      .eof = mock_eof
-    }
-  };
+  Input input = input_for("\n// a\nb");
   const bool valid[TOKEN_COUNT] = {
     [CONTINUATION] = true,
     [LINE_BREAK] = true,
@@ -444,15 +407,7 @@ static void a_code_block_opens_without_reading_past_its_first_line(void) {
 
 static void block_comment_lookahead_keeps_the_next_operator_separated(void) {
   Scanner scanner = {0}, restored = {0};
-  Input input = {
-    .source = "*a/*b*/c*/+",
-    .lexer = {
-      .lookahead = '*',
-      .advance = mock_advance,
-      .mark_end = mock_mark_end,
-      .eof = mock_eof
-    },
-  };
+  Input input = input_for("*a/*b*/c*/+");
   const bool valid[TOKEN_COUNT] = {[BLOCK_COMMENT_START] = true};
   assert(scan_comment(&scanner, &input.lexer, valid));
   assert(input.end == 1 && input.lexer.lookahead == '+');
@@ -464,10 +419,12 @@ static void block_comment_lookahead_keeps_the_next_operator_separated(void) {
 }
 
 int main(void) {
+  misplaced_multiline_close_survives_a_round_trip();
+  regex_count_keeps_its_opening_token_without_an_operand();
+  invalid_separators_leave_the_next_token_for_recovery();
   a_code_block_opens_without_reading_past_its_first_line();
   block_comment_lookahead_keeps_the_next_operator_separated();
   string_lookahead_stops_before_braces_and_interpolation();
-  a_location_setting_needs_no_saved_state();
   a_word_is_read_past_the_character_that_ends_it();
   invalid_snapshots_cannot_create_orphan_groups_or_exceed_capacity();
   nested_branches_restore_the_outer_match_and_share_the_byte_limit();

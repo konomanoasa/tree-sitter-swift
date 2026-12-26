@@ -52,6 +52,48 @@ function checkHistory(initial, edits) {
   return tree.rootNode;
 }
 
+test("Adding a label to an interpolation changes the first identifier's field", () => {
+  const source = '"\\(x, y: z)"';
+  const startIndex = source.indexOf(",");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: ": a", hasError: false },
+    { startIndex, deleteCount: 3, insert: "", hasError: false },
+  ]);
+  const [interpolation] = root.descendantsOfType("string_interpolation");
+  assert.equal(interpolation.childForFieldName("label"), null);
+  assert.equal(interpolation.childForFieldName("value")?.text, "x");
+});
+
+test("Repairing a detached sign restores the whole negative array count", () => {
+  const source = "typealias A = [4 of T]";
+  const startIndex = source.indexOf("4");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: "-", hasError: false },
+    { startIndex: startIndex + 1, deleteCount: 0, insert: " ", hasError: true },
+    { startIndex: startIndex + 1, deleteCount: 1, insert: "", hasError: false },
+  ]);
+  const [array] = root.descendantsOfType("inline_array_type");
+  assert.equal(array.childForFieldName("count")?.text, "-4");
+});
+
+test("A parameter default starts after the type annotation as the signature changes", () => {
+  const source = "func f(x: T) {}";
+  const startIndex = source.indexOf(")");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 0, insert: " = t", hasError: false },
+    { startIndex, deleteCount: 0, insert: "?", hasError: false },
+    {
+      startIndex: startIndex + 4,
+      deleteCount: 1,
+      insert: "nil",
+      hasError: false,
+    },
+  ]);
+  const [parameter] = root.descendantsOfType("parameter");
+  assert.equal(parameter.childForFieldName("type_annotation")?.text, ": T?");
+  assert.equal(parameter.childForFieldName("default_value")?.text, "nil");
+});
+
 test("A second colon changes an argument label into a module selector", () => {
   const root = checkHistory("f(M:x)", [
     { startIndex: 4, deleteCount: 0, insert: ":", hasError: false },
@@ -490,9 +532,9 @@ test("Editing a separator or a name changes the syntax on both sides", () => {
     ["if #a() /* gap */ {}", "()"],
     ["if #a /* gap */ .ok {}", ".ok"],
     ["return -1", " "],
-    ["x = &a.b(c)[d] - e", " - e"],
+    ["x = &a.b(c)[d] - e", "a.b(c)[d]"],
     ["@A(b, c) func f() {}", ","],
-    ["typealias T = A & anyThing", "Thing"],
+    ["typealias T = A & any", "any"],
   ]) {
     const startIndex = source.lastIndexOf(removed);
     checkHistory(source, [
@@ -842,6 +884,62 @@ test("Appending a declaration reclassifies the preceding names as modifiers", ()
   assert.equal(item.descendantsOfType("declaration_modifier").length, 48);
 });
 
+test("Editing the next line changes an actor declaration into an expression and back", () => {
+  const startIndex = "actor\n".length;
+  const root = checkHistory("actor\nA {}", [
+    { startIndex, deleteCount: 4, insert: "let a = b", hasError: false },
+    { startIndex, deleteCount: 9, insert: "#if A\n#endif", hasError: false },
+    { startIndex, deleteCount: 12, insert: "B {}", hasError: false },
+  ]);
+  const actor = root.firstNamedChild;
+  assert.equal(actor?.type, "actor_declaration");
+  assert.equal(actor.childForFieldName("name")?.text, "B");
+});
+
+test("A name edited across a comment can turn actor into a declaration keyword", () => {
+  for (const gap of ["/*gap*/\n", " // gap\n"]) {
+    const prefix = `actor${gap}class`;
+    const root = checkHistory(`${prefix} C {}`, [
+      {
+        startIndex: prefix.length,
+        deleteCount: 1,
+        insert: "",
+        hasError: false,
+      },
+    ]);
+    const actor = root.firstNamedChild;
+    assert.equal(actor?.type, "actor_declaration");
+    assert.equal(actor.childForFieldName("name")?.text, "classC");
+  }
+});
+
+test("A member edited across a comment reconnects a conditional suffix", () => {
+  for (const gap of [" /* gap */\n", "//gap\n"]) {
+    const prefix = `final${gap}#if A\n`;
+    const startIndex = prefix.length;
+    const root = checkHistory(`${prefix}.b\n#endif`, [
+      { startIndex, deleteCount: 1, insert: "", hasError: false },
+      { startIndex, deleteCount: 0, insert: ".", hasError: false },
+    ]);
+    const expression = root.firstNamedChild;
+    assert.equal(expression?.type, "postfix_compilation_expression");
+    assert.equal(expression.childForFieldName("base")?.text, "final");
+  }
+});
+
+test("Changing a switch case into a declaration attaches the preceding modifier", () => {
+  const source = "switch x { case a: lazy\ncase b: c }";
+  const startIndex = source.indexOf("case b");
+  const root = checkHistory(source, [
+    { startIndex, deleteCount: 9, insert: "var y = 1", hasError: false },
+    { startIndex, deleteCount: 9, insert: "case b: c", hasError: false },
+  ]);
+  const cases = root.descendantsOfType("switch_case");
+  assert.equal(cases.length, 2);
+  assert.equal(cases[0].lastNamedChild?.type, "identifier");
+  assert.equal(cases[0].lastNamedChild?.text, "lazy");
+});
+
 test("Editing a setter access level preserves each modifier across a line break", () => {
   const source = "public /* level */\nprivate(set) var value: T";
   const startIndex = source.indexOf("(set)");
@@ -1070,11 +1168,11 @@ test("Restoring a missing endif at EOF returns the declaration to the if branch"
   assert.equal(declaration?.text, "let a = 1");
 });
 
-test("A type after sending invalidates an unescaped attribute name", () => {
+test("Only adjacent parentheses add arguments to the sending attribute", () => {
   const source = "@sending func f() {}";
   const startIndex = source.indexOf(" ");
   const root = checkHistory(source, [
-    { startIndex, deleteCount: 0, insert: "(T)", hasError: true },
+    { startIndex, deleteCount: 0, insert: "(T)", hasError: false },
     { startIndex, deleteCount: 3, insert: "", hasError: false },
     { startIndex, deleteCount: 0, insert: " /*gap*/ (T)", hasError: true },
     { startIndex, deleteCount: 12, insert: "", hasError: false },
@@ -1112,9 +1210,9 @@ test("Removing and restoring else changes the validity of an if initializer", ()
   assert.equal(branch.childForFieldName("alternative")?.text, "{ 3 }");
 });
 
-test("Escaping sending switches a numeric argument between an argument and an invalid type", () => {
+test("Escaping the sending attribute name preserves a numeric argument", () => {
   const root = checkHistory("@`sending`(1) var x: T", [
-    { startIndex: 1, deleteCount: 9, insert: "sending", hasError: true },
+    { startIndex: 1, deleteCount: 9, insert: "sending", hasError: false },
     { startIndex: 1, deleteCount: 7, insert: "`sending`", hasError: false },
   ]);
   assert.equal(root.descendantsOfType("attribute_arguments")[0].text, "(1)");

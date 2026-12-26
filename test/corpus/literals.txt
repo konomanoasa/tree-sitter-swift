@@ -54,7 +54,7 @@ let s = #"v=\#("x")"#
         (string_interpolation
           (interpolation_open
             (interpolation_prefix))
-          (string_literal
+          value: (string_literal
             (string_open)
             (string_content)
             (string_close))
@@ -103,7 +103,7 @@ A labeled interpolation argument is parsed as Swift
     (string_interpolation
       (interpolation_open
         (interpolation_prefix))
-      (identifier)
+      value: (identifier)
       (argument
         label: (identifier)
         value: (integer_literal
@@ -153,21 +153,29 @@ let text = """
         (string_interpolation
           (interpolation_open
             (interpolation_prefix))
-          (identifier)
+          value: (identifier)
           (interpolation_close))
         (string_content)
         (string_close)))))
 
 ==================
-A final line continuation cannot introduce the closing string quotes
-:error
+An escape owns the last line break before the closing string quotes
 ==================
 let text = """
   value\
   """
 ---
 
-
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (string_literal
+        (string_open)
+        (string_content)
+        (string_escape)
+        (string_content)
+        (string_close)))))
 
 ==================
 Unicode escapes require scalar values
@@ -231,9 +239,9 @@ let index = (0x1).0
           (decimal_digits))))))
 
 ==================
-String interpolation can be empty or end in an argument comma
+String interpolation can be empty or end with a labeled argument and a comma
 ==================
-let text = "\()\(n,)"
+let text = "\()\(radix: n,)"
 ---
 
 (source_file
@@ -249,12 +257,13 @@ let text = "\()\(n,)"
         (string_interpolation
           (interpolation_open
             (interpolation_prefix))
-          (identifier)
+          label: (identifier)
+          value: (identifier)
           (interpolation_close))
         (string_close)))))
 
 ==================
-An operator in an interpolation needs a comma after it
+An operator before a labeled interpolation argument remains a direct child
 ==================
 let text = "\(+, with: a)"
 ---
@@ -268,19 +277,12 @@ let text = "\(+, with: a)"
         (string_interpolation
           (interpolation_open
             (interpolation_prefix))
-          (operator_reference)
+          value: (operator_reference)
           (argument
             label: (identifier)
             value: (identifier))
           (interpolation_close))
         (string_close)))))
-
-==================
-An operator cannot be the last argument of an interpolation
-:error
-==================
-let text = "\(+)"
----
 
 ==================
 A literal tab is rejected in a single-line extended string
@@ -364,7 +366,7 @@ x
     (string_interpolation
       (interpolation_open
         (interpolation_prefix))
-      (string_literal
+      value: (string_literal
         (string_open)
         (string_content)
         (string_close))

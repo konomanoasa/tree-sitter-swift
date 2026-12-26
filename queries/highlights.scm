@@ -326,15 +326,6 @@
       (identifier_text) @label)
   ])
 
-(string_interpolation
-  [
-    (identifier
-      !text) @label
-    (identifier
-      (identifier_text) @label)
-  ]
-  ":")
-
 (attribute_arguments
   [
     (identifier
@@ -379,7 +370,7 @@
       "Self"
     ] @variable.builtin)
   (capture_item
-    "self" @variable.builtin)
+    name: "self" @variable.builtin)
   (super_expression) @variable.builtin
 ]
 
@@ -520,19 +511,7 @@
   ] @operator)
 
 (generic_requirement
-  [
-    "=="
-    "-"
-  ] @operator)
-
-(generic_argument_clause
-  "-" @operator)
-
-(inline_array_type
-  "-" @operator)
-
-(inline_array_expression
-  "-" @operator)
+  "==" @operator)
 
 (conditional_expression
   "?" @operator)
@@ -862,7 +841,7 @@
   ])
 
 (key_path_component
-  [
+  member: [
     (identifier
       !text) @variable.member
     (identifier
