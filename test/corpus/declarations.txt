@@ -510,31 +510,31 @@ struct Box { var value: Int { borrow { return storage } } }
                 value: (identifier)))))))))
 
 ==================
-An initializer is a member declaration
-:error
+A file holds the declarations of a type body
 ==================
 init() {}
----
-
-
-
-==================
-A deinitializer cannot be declared at file scope
-:error
-==================
 deinit {}
+subscript(i: Int) -> Int { i }
 ---
 
-
-
-==================
-A subscript cannot be declared as a local function
-:error
-==================
-func f() { subscript(i: Int) -> Int { i } }
----
-
-
+(source_file
+  (initializer_declaration
+    parameters: (parameter_clause)
+    body: (code_block))
+  (deinitializer_declaration
+    body: (code_block))
+  (subscript_declaration
+    parameters: (parameter_clause
+      (parameter
+        name: (identifier)
+        type_annotation: (type_annotation
+          type: (type_identifier
+            name: (identifier)))))
+    result: (return_clause
+      type: (type_identifier
+        name: (identifier)))
+    body: (code_block
+      (identifier))))
 
 ==================
 An associated type belongs to a protocol
@@ -1341,37 +1341,61 @@ class C { class static func f() {} }
         body: (code_block)))))
 
 ==================
-A class method is not a struct member inside a conditional branch
-:error
+Modifiers for members stay in declarations outside a type
+==================
+static func f() { class private let a = b }
+struct S { class var c: T }
+---
+
+(source_file
+  (function_declaration
+    (declaration_modifier)
+    name: (identifier)
+    parameters: (parameter_clause)
+    body: (code_block
+      (constant_declaration
+        (declaration_modifier)
+        (declaration_modifier)
+        (pattern_binding
+          pattern: (identifier)
+          value: (identifier)))))
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (variable_declaration
+        (declaration_modifier)
+        (pattern_binding
+          pattern: (identifier)
+          type_annotation: (type_annotation
+            type: (type_identifier
+              name: (identifier))))))))
+
+==================
+A type body holds the declarations of a file
 ==================
 struct S {
-#if true
-class func f() {}
-#endif
+  import A
+  extension B {}
+  prefix operator +
+  precedencegroup C {}
 }
 ---
 
-
-
-==================
-A local variable cannot have an access level
-:error
-==================
-func f() { private var x: T }
----
-
-
-
-==================
-A file scope conditional does not introduce a member scope
-:error
-==================
-#if true
-static var x: T
-#endif
----
-
-
+(source_file
+  (struct_declaration
+    name: (identifier)
+    body: (member_block
+      member: (import_declaration
+        path: (import_path
+          (identifier)))
+      member: (extension_declaration
+        type: (type_identifier
+          name: (identifier))
+        body: (member_block))
+      member: (operator_declaration
+        name: (operator_name))
+      member: (precedencegroup_declaration
+        name: (identifier)))))
 
 ==================
 An initial open call and a file variable need a separator
@@ -1537,9 +1561,9 @@ An availability attribute expects an option after the platform comma
 
 
 ==================
-A specialization attribute keeps its options and where clause
+An attribute keeps the tokens before its where clause
 ==================
-@_specialize(kind: full, where T == Int)
+@_specialize(target: init(_:), where T == Int, U: _Trivial(64))
 func f<T>() {}
 ---
 
@@ -1549,15 +1573,24 @@ func f<T>() {}
       name: (type_identifier
         name: (identifier))
       (attribute_arguments
-        (argument
-          label: (identifier)
-          value: (identifier))
+        (identifier)
+        (identifier)
+        (attribute_group
+          (identifier))
         (generic_where_clause
           (generic_requirement
             left: (type_identifier
               name: (identifier))
             right: (type_identifier
-              name: (identifier))))))
+              name: (identifier)))
+          (generic_requirement
+            left: (type_identifier
+              name: (identifier))
+            right: (type_identifier
+              name: (identifier))
+            (attribute_group
+              (integer_literal
+                (decimal_digits)))))))
     name: (identifier)
     (generic_parameter_clause
       (generic_parameter
@@ -1702,11 +1735,10 @@ func f() -> sending nonisolated(nonsending) () -> T {}
     parameters: (parameter_clause)
     result: (return_clause
       type: (attributed_type
-        (attributed_type
-          (function_type
-            parameters: (tuple_type)
-            result: (type_identifier
-              name: (identifier))))))
+        (function_type
+          parameters: (tuple_type)
+          result: (type_identifier
+            name: (identifier)))))
     body: (code_block)))
 
 ==================
@@ -2156,12 +2188,11 @@ func f(a: inout sending @A B) -> sending C {}
         type_annotation: (type_annotation
           type: (attributed_type
             (attributed_type
-              (attributed_type
-                (attribute
-                  name: (type_identifier
-                    name: (identifier)))
-                (type_identifier
-                  name: (identifier))))))))
+              (attribute
+                name: (type_identifier
+                  name: (identifier)))
+              (type_identifier
+                name: (identifier)))))))
     result: (return_clause
       type: (attributed_type
         (type_identifier
@@ -2188,12 +2219,11 @@ func hop(_ x: isolated inout A, _ work: nonisolated(nonsending) inout () async -
         local_name: (identifier)
         type_annotation: (type_annotation
           type: (attributed_type
-            (attributed_type
-              (function_type
-                parameters: (tuple_type)
-                (function_effects)
-                result: (type_identifier
-                  name: (identifier))))))))
+            (function_type
+              parameters: (tuple_type)
+              (function_effects)
+              result: (type_identifier
+                name: (identifier)))))))
     body: (code_block)))
 
 ==================

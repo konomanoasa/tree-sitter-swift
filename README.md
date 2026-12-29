@@ -10,6 +10,8 @@
 [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
 Swift 6.4.4.
 
+This grammar was written from scratch.
+
 ## Installation
 
 ```sh
@@ -23,12 +25,9 @@ npm ci
 npm test
 ```
 
-## Specifications
+## Specification
 
-- [Swift 6.4 language reference](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/aboutthelanguagereference/)
-- [SE-0354 — Regex Literals](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0354-regex-literals.md)
-- [SE-0355 — Regex Syntax and Run-time Construction](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0355-regex-syntax-run-time-construction.md)
-- [SE-0363 — Unicode for String Processing](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0363-unicode-for-string-processing.md)
+[Swift 6.4 language reference](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/aboutthelanguagereference/)
 
 ## Licenses
 

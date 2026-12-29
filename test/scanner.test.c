@@ -8,6 +8,12 @@ typedef struct {
   unsigned end;
 } Input;
 
+#ifdef TREE_SITTER_REUSE_ALLOCATOR
+#include <stdlib.h>
+void *(*ts_current_calloc)(size_t, size_t) = calloc;
+void (*ts_current_free)(void *) = free;
+#endif
+
 #include "../src/scanner.c"
 
 static void mock_advance(TSLexer *lexer, bool skip) {
@@ -208,57 +214,105 @@ static void full_state_round_trips_without_splitting_a_frame(void) {
   assert(restored.bytes == 0);
 }
 
-static void unchecked_calls_round_trip_until_the_directive_ends(void) {
-  const bool valid[TOKEN_COUNT] = {[DIRECTIVE_END] = true};
+static void nested_conditions_round_trip_until_each_ends(void) {
+  const bool valid[TOKEN_COUNT] = {[CONDITION_END] = true, [ENDIF_END] = true};
+  const uint8_t operands[] = {
+    VERSION_UNMATCHED,
+    CONDITION_START,
+    UNEVALUATED,
+    UNMATCHED,
+    CONDITION_START,
+    GROUPED | UNEVALUATED,
+    EVALUATED,
+    EVALUATED,
+    UNEVALUATED,
+    EVALUATED
+  };
   Scanner scanner = {0}, restored = {0};
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  Input input = input_for(
-    "swift(>=7) && foo(A) || A && B && C && D && E && compiler(<6) && bar(B)\n"
-  );
+  Input input = input_for("swift(>=7) && a\n");
   assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
-  assert(scanner.unchecked_bytes == 2);
-  assert(scanner.unchecked[0] == 2 && scanner.unchecked[1] == 1);
-  scanner.operand = 8;
-  unsigned last =
-    (sizeof(bytes) - scanner.bytes + scanner.unchecked_bytes) * 8 - 1;
-  assert(mark_unchecked(&scanner, last));
-  assert(!mark_unchecked(&scanner, last + 1));
+  assert(pop_operand(&scanner) == EVALUATED);
+  input = input_for("swift(>=7) && a(b) || c && (swift(>=7) && d) || e\n");
+  assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+  assert(scanner.operand_count == sizeof(operands));
+  assert(!memcmp(scanner.operands, operands, sizeof(operands)));
+  while (push_operand(&scanner, EVALUATED)) continue;
   unsigned length =
     tree_sitter_swift_external_scanner_serialize(&scanner, bytes);
   assert(length == sizeof(bytes));
   tree_sitter_swift_external_scanner_deserialize(&restored, bytes, length);
-  assert(restored.bytes == length && restored.operand == 8);
-  assert(restored.unchecked_bytes == scanner.unchecked_bytes);
-  assert(
-    !memcmp(restored.unchecked, scanner.unchecked, scanner.unchecked_bytes)
-  );
-  assert(directive_end(&restored, &input.lexer, valid, DIRECTIVE_END));
-  assert(!restored.unchecked_bytes && !restored.operand && restored.bytes == 3);
+  assert(restored.bytes == length);
+  assert(restored.operand_count == scanner.operand_count);
+  assert(!memcmp(restored.operands, scanner.operands, scanner.operand_count));
+  assert(directive_end(&restored, &input.lexer, valid, CONDITION_END));
+  assert(restored.operand_count == 3 && restored.bytes == 9);
+  assert(restored.branches[1] == UNMATCHED);
+  assert(directive_end(&restored, &input.lexer, valid, ENDIF_END));
+  assert(!skip_branch(&restored) && next_operand(&restored) == UNEVALUATED);
+  assert(directive_end(&restored, &input.lexer, valid, CONDITION_END));
+  assert(skip_branch(&restored) && !restored.operand_count);
+  assert(restored.bytes == 3);
   tree_sitter_swift_external_scanner_deserialize(&restored, bytes, length - 1);
-  assert(!restored.bytes && !restored.levels);
+  assert(!restored.bytes && !restored.levels && !restored.operand_count);
+}
+
+static void leaving_a_branch_ends_its_unfinished_condition(void) {
+  const bool valid[TOKEN_COUNT] = {[ELSE_END] = true, [ENDIF_END] = true};
+  const enum Token ends[] = {ELSE_END, ENDIF_END};
+  Scanner scanner = {0};
+  Input input = input_for("A && (\n");
+  for (unsigned i = 0; i < COUNT_OF(ends); ++i) {
+    assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+    assert(scanner.operand_count && !scanner.branches[scanner.levels - 1]);
+    assert(directive_end(&scanner, &input.lexer, valid, ends[i]));
+    assert(!scanner.operand_count);
+  }
+  assert(scanner.levels == 1 && scanner.bytes == 3);
+}
+
+static void unevaluated_operands_count_the_open_statement_heads(void) {
+  Scanner scanner = {0};
+  Input input = input_for("a {}");
+  assert(push_operand(&scanner, GROUPED | UNEVALUATED));
+  for (unsigned heads = UNEVALUATED; heads < MAX_HEADS; ++heads) {
+    assert(start_head(&scanner, &input.lexer));
+    assert(input.lexer.result_symbol == AFTER_CONTROL_KEYWORD);
+    assert(!outside_heads(&scanner));
+  }
+  assert(start_head(&scanner, &input.lexer));
+  assert(input.lexer.result_symbol == UNEXPECTED);
+  for (unsigned heads = UNEVALUATED; heads < MAX_HEADS; ++heads)
+    assert(end_head(&scanner, &input.lexer));
+  assert(scanner.operands[0] == (GROUPED | UNEVALUATED));
+  assert(end_head(&scanner, &input.lexer) && outside_heads(&scanner));
 }
 
 static void
 nested_branches_restore_the_outer_match_and_share_the_byte_limit(void) {
-  const bool valid[TOKEN_COUNT] = {[ELSE_END] = true, [ENDIF_END] = true};
+  const bool valid[TOKEN_COUNT] =
+    {[CONDITION_END] = true, [ELSE_END] = true, [ENDIF_END] = true};
   Scanner scanner = {0}, restored = {0};
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   Input input = input_for("swift(>=6)\n");
   assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+  assert(directive_end(&scanner, &input.lexer, valid, CONDITION_END));
   assert(!skip_branch(&scanner));
   input = input_for("compiler(<6)\n");
   assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+  assert(directive_end(&scanner, &input.lexer, valid, CONDITION_END));
   assert(skip_branch(&scanner));
   assert(push(&scanner, STRING, 1));
   scanner.stack[0].suspended = true;
-  while (scanner.bytes < sizeof(bytes)) {
+  Scanner next = scanner;
+  while (start_condition(&next, &input.lexer, IF_CONDITION)) {
+    assert(directive_end(&next, &input.lexer, valid, CONDITION_END));
+    scanner = next;
     input = input_for(input.source);
-    assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
   }
-  assert(!start_condition(&scanner, &input.lexer, IF_CONDITION));
   unsigned length =
     tree_sitter_swift_external_scanner_serialize(&scanner, bytes);
-  assert(length == sizeof(bytes));
+  assert(length == sizeof(bytes) - 4);
   tree_sitter_swift_external_scanner_deserialize(&restored, bytes, length);
   assert(restored.bytes == length && restored.levels == scanner.levels);
   assert(restored.depth == 1 && restored.stack[0].suspended);
@@ -428,7 +482,9 @@ int main(void) {
   a_word_is_read_past_the_character_that_ends_it();
   invalid_snapshots_cannot_create_orphan_groups_or_exceed_capacity();
   nested_branches_restore_the_outer_match_and_share_the_byte_limit();
-  unchecked_calls_round_trip_until_the_directive_ends();
+  nested_conditions_round_trip_until_each_ends();
+  leaving_a_branch_ends_its_unfinished_condition();
+  unevaluated_operands_count_the_open_statement_heads();
   restored_extended_regex_consumes_the_entire_closing_delimiter();
   bare_regex_preserves_operator_spacing_at_the_state_limit();
   capture_names_round_trip_at_the_shared_byte_limit();

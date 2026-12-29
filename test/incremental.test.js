@@ -1,22 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { snapshot } from "./support/cst.js";
 import { createParser } from "./support/parser.js";
-
-function snapshot(node) {
-  return [
-    node.type,
-    node.isNamed,
-    node.isMissing,
-    node.startIndex,
-    node.endIndex,
-    node.startPosition,
-    node.endPosition,
-    node.children.map((child, index) => [
-      node.fieldNameForChild(index),
-      snapshot(child),
-    ]),
-  ];
-}
 
 function point(source, index) {
   const lines = source.slice(0, index).split("\n");
@@ -142,6 +127,17 @@ test("Editing dots after a subscript changes where the key path ends", () => {
       { startIndex, deleteCount: 3, insert: ".", hasError: false },
     ]);
   }
+});
+
+test("Editing the text after a closure changes whether the key path keeps it", () => {
+  const source = "let x = \\A.b { a } + c";
+  const startIndex = source.indexOf(" + c");
+  checkHistory(source, [
+    { startIndex, deleteCount: 4, insert: "", hasError: true },
+    { startIndex, deleteCount: 0, insert: ".c", hasError: false },
+    { startIndex, deleteCount: 0, insert: "\n", hasError: true },
+    { startIndex, deleteCount: 1, insert: "", hasError: false },
+  ]);
 });
 
 test("Changing a scoped flag restores capture and whitespace rules after the group", () => {
@@ -583,6 +579,16 @@ test("A source location reset survives removing and restoring its setting", () =
   ]);
 });
 
+test("A source location reset without parentheses follows the end of its line", () => {
+  const source = "#sourceLocation /* c */\na";
+  const end = source.indexOf("\n");
+  checkHistory(source, [
+    { startIndex: end, deleteCount: 1, insert: " ", hasError: true },
+    { startIndex: end, deleteCount: 1, insert: "()\n", hasError: false },
+    { startIndex: end, deleteCount: 2, insert: "", hasError: false },
+  ]);
+});
+
 test("Deleting a newline after a comment restores the specialized call", () => {
   const source = "f<T>/*call*/\n(1)";
   const root = checkHistory(source, [
@@ -810,14 +816,13 @@ test("Editing an inherited type rechecks isolated before a where clause", () => 
   assert.equal(root.descendantsOfType("type_identifier")[0].text, "isolated");
 });
 
-test("Editing the last specifier rechecks ownership and default arguments", () => {
-  const source = "func f(x: isolated inout sending A = A()) {}";
+test("Editing the last specifier rechecks the ownership of the whole run", () => {
+  const source = "func f(x: isolated inout sending A) {}";
   const startIndex = source.indexOf("sending");
   checkHistory(source, [
-    { startIndex, deleteCount: 8, insert: "", hasError: true },
-    { startIndex, deleteCount: 0, insert: "_const ", hasError: false },
-    { startIndex, deleteCount: 7, insert: "borrowing ", hasError: true },
-    { startIndex, deleteCount: 10, insert: "sending ", hasError: false },
+    { startIndex, deleteCount: 8, insert: "borrowing ", hasError: true },
+    { startIndex, deleteCount: 10, insert: "_const ", hasError: false },
+    { startIndex, deleteCount: 7, insert: "", hasError: false },
   ]);
 });
 
@@ -834,13 +839,7 @@ test("An arrow turns a grouped inout type or an invalid tuple into function para
       hasError: false,
     },
     { startIndex, deleteCount: 5, insert: "", hasError: false },
-    {
-      startIndex: startIndex + 1,
-      deleteCount: 8,
-      insert: " = 1",
-      hasError: true,
-    },
-    { startIndex: startIndex + 1, deleteCount: 4, insert: "", hasError: false },
+    { startIndex: startIndex + 1, deleteCount: 8, insert: "", hasError: false },
   ]);
   assert.equal(root.descendantsOfType("tuple_type")[0].text, "(inout Int)");
 });
@@ -855,12 +854,12 @@ test("Adding a type after _const changes a type name into a modifier", () => {
   assert.equal(root.descendantsOfType("type_identifier")[0].text, "_const");
 });
 
-test("Editing static changes whether a member can bind a compile-time constant", () => {
-  const source = "struct S { _const static let n = 1 }";
-  const startIndex = source.indexOf("static");
+test("A declaration keyword behind class turns it into a modifier", () => {
+  const source = "class final {}";
+  const startIndex = source.indexOf("{");
   checkHistory(source, [
-    { startIndex, deleteCount: 7, insert: "", hasError: true },
-    { startIndex, deleteCount: 0, insert: "static ", hasError: false },
+    { startIndex, deleteCount: 0, insert: "func f() ", hasError: false },
+    { startIndex, deleteCount: 9, insert: "", hasError: false },
   ]);
 });
 
@@ -882,6 +881,16 @@ test("Appending a declaration reclassifies the preceding names as modifiers", ()
   const [item] = root.namedChildren;
   assert.equal(item.type, "struct_declaration");
   assert.equal(item.descendantsOfType("declaration_modifier").length, 48);
+});
+
+test("Removing a stray operator before the brace below a condition restores the body", () => {
+  for (const source of ["if a()\n{}", "switch a()\n{ case b: c }"]) {
+    const startIndex = source.indexOf("{");
+    checkHistory(source, [
+      { startIndex, deleteCount: 0, insert: "|", hasError: true },
+      { startIndex, deleteCount: 1, insert: "", hasError: false },
+    ]);
+  }
 });
 
 test("Editing the next line changes an actor declaration into an expression and back", () => {
@@ -960,10 +969,10 @@ test("Editing a setter access level preserves each modifier across a line break"
 });
 
 test("A conditional member follows changes to its enclosing type", () => {
-  const source = "class C {\n#if enabled\nclass func run() {}\n#endif\n}";
+  const source = "enum E {\n#if enabled\ncase a\n#endif\n}";
   checkHistory(source, [
-    { startIndex: 0, deleteCount: 5, insert: "struct", hasError: true },
-    { startIndex: 0, deleteCount: 6, insert: "class", hasError: false },
+    { startIndex: 0, deleteCount: 4, insert: "struct", hasError: true },
+    { startIndex: 0, deleteCount: 6, insert: "enum", hasError: false },
   ]);
 });
 

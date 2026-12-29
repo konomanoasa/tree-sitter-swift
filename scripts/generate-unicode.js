@@ -6,19 +6,24 @@ const version = "17.0.0";
 const sources = [
   `https://www.unicode.org/Public/${version}/ucd/DerivedCoreProperties.txt`,
   `https://www.unicode.org/Public/${version}/ucd/PropList.txt`,
-  `https://www.unicode.org/Public/${version}/ucd/emoji/emoji-data.txt`,
-  `https://www.unicode.org/Public/${version}/ucd/extracted/DerivedNumericType.txt`,
   `https://www.unicode.org/Public/${version}/ucd/UnicodeData.txt`,
   `https://www.unicode.org/Public/${version}/ucd/auxiliary/GraphemeBreakProperty.txt`,
+  `https://www.unicode.org/Public/${version}/ucd/emoji/emoji-data.txt`,
+  `https://www.unicode.org/Public/${version}/ucd/extracted/DerivedNumericType.txt`,
 ];
 
-async function readUcd(source) {
+async function readUcd(source, version) {
   const response = await fetch(source, { signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`${source} returned ${response.status}`);
   const text = await response.text();
   const name = source.split("/").at(-1).slice(0, -4);
   if (name === "UnicodeData") {
-    if (!text.startsWith("0000;") || !/\n10FFFD;[^\n]+$/.test(text.trimEnd()))
+    const rows = text.trimEnd().split("\n");
+    if (
+      !rows[0].startsWith("0000;<control>;") ||
+      !rows.at(-1)?.startsWith("10FFFD;<Plane 16 Private Use, Last>;") ||
+      rows.some((row) => row.split(";").length !== 15)
+    )
       throw new Error(`Invalid or incomplete UCD data from ${source}`);
     return text;
   }
@@ -32,6 +37,17 @@ async function readUcd(source) {
   )
     throw new Error(`Invalid or incomplete UCD data from ${source}`);
   return text;
+}
+
+function propertyRanges(text, property) {
+  const pattern = /^([0-9A-F]+)(?:\.\.([0-9A-F]+))?[ \t]*;[ \t]*([^#\r\n]+)/gm;
+  const ranges = [];
+  for (const [, lo, hi = lo, name] of text.matchAll(pattern)) {
+    if (property.test(name.trim()))
+      ranges.push([Number.parseInt(lo, 16), Number.parseInt(hi, 16)]);
+  }
+  if (!ranges.length) throw new Error(`Missing UCD property ${property}`);
+  return mergeRanges(ranges);
 }
 
 function canonicalMappings(text) {
@@ -51,23 +67,12 @@ function canonicalMappings(text) {
   return rows;
 }
 
-function propertyRanges(text, property) {
-  const pattern = /^([0-9A-F]+)(?:\.\.([0-9A-F]+))?[ \t]*;[ \t]*([^#\r\n]+)/gm;
-  const ranges = [];
-  for (const [, lo, hi = lo, name] of text.matchAll(pattern)) {
-    if (property.test(name.trim()))
-      ranges.push([Number.parseInt(lo, 16), Number.parseInt(hi, 16)]);
-  }
-  if (!ranges.length) throw new Error(`Missing UCD property ${property}`);
-  return mergeRanges(ranges);
-}
-
 const check = process.argv[2] === "--check";
 if (process.argv.length !== (check ? 3 : 2))
   throw new Error("Usage: node scripts/generate-unicode.js [--check]");
 
-const [core, propList, emoji, numbers, unicodeData, graphemes] =
-  await Promise.all(sources.map(readUcd));
+const [core, propList, unicodeData, graphemes, emoji, numbers] =
+  await Promise.all(sources.map((source) => readUcd(source, version)));
 const properties = {
   Alphabetic: propertyRanges(core, /^Alphabetic$/),
   Extended_Pictographic: propertyRanges(emoji, /^Extended_Pictographic$/),

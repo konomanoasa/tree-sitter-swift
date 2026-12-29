@@ -179,23 +179,24 @@ switch f {} { default: 1 }
         (decimal_digits)))))
 
 ==================
-A switch subject can call a key path with a trailing closure
+A key path component keeps its closure before a switch body
 ==================
-switch \S.a { v in v } { case _: break }
+switch \S.a { v in v }.b { case _: break }
 ---
 
 (source_file
   (switch_statement
-    value: (trailing_closure_call
-      function: (key_path_expression
-        (type_identifier
-          name: (identifier))
-        (key_path_component
-          member: (identifier)))
-      closure: (closure_expression
-        (closure_signature
-          (identifier))
-        (identifier)))
+    value: (key_path_expression
+      (type_identifier
+        name: (identifier))
+      (key_path_component
+        member: (identifier)
+        closure: (closure_expression
+          (closure_signature
+            (identifier))
+          (identifier)))
+      (key_path_component
+        member: (identifier)))
     (switch_case
       (case_item
         pattern: (wildcard_pattern))
@@ -1251,7 +1252,7 @@ return switch b { default: c }
         (identifier)))))
 
 ==================
-Conditional blocks around a value hold statements and other blocks in its place hold values
+Conditional blocks around a value and in its place hold statements
 ==================
 a = if b {
   if c { d } else { e }
@@ -1297,7 +1298,7 @@ a = if b {
         (conditional_compilation_block
           (if_directive
             condition: (identifier)
-            (if_expression
+            (if_statement
               conditions: (condition_list
                 (identifier))
               consequence: (code_block
@@ -1307,7 +1308,7 @@ a = if b {
         (conditional_compilation_block
           (if_directive
             condition: (identifier)
-            (if_expression
+            (if_statement
               conditions: (condition_list
                 (identifier))
               consequence: (code_block

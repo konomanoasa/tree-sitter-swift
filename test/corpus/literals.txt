@@ -374,13 +374,21 @@ x
     (string_close)))
 
 ==================
-A numeric literal cannot directly take a tuple index
-:error
+A tuple index follows the fraction of a numeric literal
 ==================
 let amount = 1.2.3
 ---
 
-
+(source_file
+  (constant_declaration
+    (pattern_binding
+      pattern: (identifier)
+      value: (member_expression
+        base: (floating_point_literal
+          (decimal_digits)
+          (decimal_digits))
+        member: (integer_literal
+          (decimal_digits))))))
 
 ==================
 Numeric components retain radix, separators and exponent signs

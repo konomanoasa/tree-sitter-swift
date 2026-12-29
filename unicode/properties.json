@@ -3,10 +3,10 @@
   "sources": [
     "https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt",
     "https://www.unicode.org/Public/17.0.0/ucd/PropList.txt",
-    "https://www.unicode.org/Public/17.0.0/ucd/emoji/emoji-data.txt",
-    "https://www.unicode.org/Public/17.0.0/ucd/extracted/DerivedNumericType.txt",
     "https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt",
-    "https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakProperty.txt"
+    "https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakProperty.txt",
+    "https://www.unicode.org/Public/17.0.0/ucd/emoji/emoji-data.txt",
+    "https://www.unicode.org/Public/17.0.0/ucd/extracted/DerivedNumericType.txt"
   ],
   "properties": {
     "Alphabetic": [
