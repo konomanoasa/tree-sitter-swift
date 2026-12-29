@@ -531,6 +531,14 @@ test("Editing a separator or a name changes the syntax on both sides", () => {
     ["x = &a.b(c)[d] - e", "a.b(c)[d]"],
     ["@A(b, c) func f() {}", ","],
     ["typealias T = A & any", "any"],
+    ["a.operator =b", "operator"],
+    ["a.operator // b\n=c", "a."],
+    ["#if M::_ + b && c\n#endif", "::_"],
+    ["#if M::_(b)\n#endif", "_"],
+    ["f { [a = /`/] in b }", "/]"],
+    ['"""\n\\(a\n#if A\n.b\n#endif)\n"""', ")"],
+    ["let a: some A...", "some "],
+    ["@warn_unused_result infix operator +++", "_result"],
   ]) {
     const startIndex = source.lastIndexOf(removed);
     checkHistory(source, [

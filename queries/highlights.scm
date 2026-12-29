@@ -311,6 +311,7 @@
   ])
 
 (accessor_declaration
+  "("
   [
     (identifier
       !text) @variable.parameter

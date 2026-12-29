@@ -41,6 +41,7 @@ typedef enum {
   AFTER_REGEX_CONTROL,
   AFTER_REGEX_BACKSLASH,
   BEFORE_MODIFIER_NAME,
+  BEFORE_LOOSE_EQUAL,
   WITHIN_OPERAND
 } Trivia;
 
@@ -49,7 +50,9 @@ enum { CAPTURE_NAMES = 7, PARTIAL_CAPTURE_NAMES = 15 };
 enum {
   EVALUATED,
   UNEVALUATED,
-  MAX_HEADS = 126,
+  MAX_HEADS = 62,
+  OPEN_HEADS = 63,
+  UNCHECKED = 64,
   GROUPED = 128,
   CONDITION_START = UINT8_MAX
 };
@@ -61,8 +64,6 @@ typedef struct {
   Trivia trivia;
   uint16_t levels;
   uint8_t branches[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
-  // The operands left to read in each open condition, the next one last.
-  // An unevaluated one also counts the control statement heads open in it.
   uint16_t operand_count;
   uint8_t operands[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   uint8_t indents[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
@@ -593,7 +594,9 @@ static bool operator_position(const bool *valid) {
   return valid[PREFIX_OPERATOR] ||
     valid[INFIX_OPERATOR] ||
     valid[POSTFIX_OPERATOR] ||
-    valid[OPERATOR_NAME];
+    valid[OPERATOR_NAME] ||
+    valid[OPERATOR_REFERENCE] ||
+    valid[PLATFORM_OPERATOR];
 }
 
 static bool needs_left_space(int32_t c, const bool *valid) {
@@ -821,7 +824,6 @@ static bool scan_string(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
       if (delimiter && take_hashes(l, f->hashes)) {
         if (content) break;
         if (multiline && !f->indent_only && !f->close_pending) {
-          // Report the misplaced boundary once without consuming the delimiter.
           f->close_pending = true;
           return emit(l, UNEXPECTED);
         }
@@ -913,8 +915,6 @@ typedef struct {
   bool regional, pictograph, joined, consonant, linked;
 } Grapheme;
 
-// Adds a scalar to a cluster. A scalar that does not continue it starts another
-// one.
 static bool extend_grapheme(Grapheme *g, int32_t c) {
   bool pair = g->regional && IN_SET(c, gcb_regional_indicator);
   bool extends = c > 0 &&
@@ -991,7 +991,6 @@ static bool regex_number(int32_t c) {
   return IN_SET(c, regex_numbers);
 }
 
-// The first scalar of a character decides whether it belongs in a name.
 static bool extend_name(Grapheme *g, int32_t c) {
   bool first = !g->last;
   if (extend_grapheme(g, c)) return g->first != '_';
@@ -1056,7 +1055,6 @@ static void append_capture_scalar(CaptureName *name, int32_t scalar) {
   name->length += size;
 }
 
-// Takes the next scalar of a name, or returns 0 at its end.
 static int32_t take_name_scalar(TSLexer *l, const Literal *f, Grapheme *g) {
   if (l->eof(l)) return 0;
   int32_t c = take_scalar(l);
@@ -1812,17 +1810,21 @@ static unsigned next_operand(const Scanner *s) {
 }
 
 static bool outside_heads(const Scanner *s) {
-  return (next_operand(s) & ~GROUPED) == UNEVALUATED;
+  return (next_operand(s) & OPEN_HEADS) == UNEVALUATED;
 }
 
 static bool after_term(const Scanner *s, const bool *valid) {
   return valid[BEFORE_CONTROL_BODY] && outside_heads(s) && !recovering(valid);
 }
 
+static bool only_logical_operators(const Scanner *s) {
+  return s->operand_count && !(next_operand(s) & UNCHECKED);
+}
+
 static bool start_head(Scanner *s, TSLexer *l) {
   if (next_operand(s)) {
     uint8_t *operand = &s->operands[s->operand_count - 1];
-    if ((*operand & ~GROUPED) == MAX_HEADS) return emit(l, UNEXPECTED);
+    if ((*operand & OPEN_HEADS) == MAX_HEADS) return emit(l, UNEXPECTED);
     ++*operand;
   }
   return emit(l, AFTER_CONTROL_KEYWORD);
@@ -2119,7 +2121,13 @@ static bool unsafe_prefix(TSLexer *l) {
       !continues_operator(l, '/') &&
       emit(l, UNSAFE_PREFIX);
   int32_t first = l->lookahead;
-  if (take(l, ':')) return l->lookahead == ':' && emit(l, UNSAFE_PREFIX);
+  if (take(l, ':')) {
+    if (!take(l, ':')) return false;
+    bool operator_name = skip_layout(l, false).slash ||
+      l->lookahead == '.' ||
+      op_head(l->lookahead);
+    return !operator_name && emit(l, UNSAFE_PREFIX);
+  }
   if (l->eof(l) || one_of(first, ")]},")) return false;
   if (first == '{') return emit(l, AMBIGUOUS_UNSAFE);
   if (first == '(' || first == '[')
@@ -2219,7 +2227,7 @@ static bool modified_declaration(TSLexer *l, Keyword word, Modifiers *list) {
 
 static bool modifier_list(TSLexer *l, const bool *valid, Keyword word) {
   Modifiers list = {0};
-  // Read the list first: a word scanned again still depends on it.
+  // Rescans still need the full modifier lookahead.
   if (!read_modifiers(l, word, &list) || (list.name && valid[STRING_OPEN]))
     return false;
   if (!valid[BEFORE_MODIFIERS]) return false;
@@ -2292,8 +2300,6 @@ static unsigned read_type_specifiers(TSLexer *l, unsigned first) {
     if (
       suppressed && contextual && (!gap.separated || continues_operator(l, '~'))
     )
-      // The word is a name. Behind a keyword, the grammar would read it as
-      // another one.
       return seen & TYPE_KEYWORDS ? 0 : seen;
     Keyword next;
     bool named = !suppressed && name_start(l->lookahead);
@@ -2387,6 +2393,8 @@ static bool attribute_at(TSLexer *l, const bool *valid) {
   };
   static const char *const declaration_arguments[] =
     {"c", "implementation", "nonexhaustive", "section", "storageRestrictions"};
+  static const char *const obsolete[] =
+    {"_unsafeMainActor", "_unsafeSendable", "warn_unused_result"};
   static const struct {
     const char *name;
     enum Token token;
@@ -2453,6 +2461,8 @@ static bool attribute_at(TSLexer *l, const bool *valid) {
     if (!valid[DECLARATION_AT]) return finish(l, UNEXPECTED);
     return !one_of(l->lookahead, "!&.<?") && emit(l, ATTRIBUTE_AT);
   }
+  if (valid[OBSOLETE_AT] && IN_LIST(name, obsolete))
+    return emit(l, OBSOLETE_AT);
   if (!escaped && !strcmp(name, "unknown"))
     return !valid[DECLARATION_AT] && emit(l, ATTRIBUTE_AT);
   enum Modifier kind = modifier(name);
@@ -2470,7 +2480,6 @@ static bool labels_closure(TSLexer *l, const char *word) {
   return skip_gap(l) && take(l, ':') && closure_after_colon(l, word);
 }
 
-// What follows a type: a delimiter, `of`, `:`, or what no type argument takes.
 typedef enum {
   NO_TYPE,
   PLAIN_TYPE,
@@ -2494,9 +2503,13 @@ skip_specified_type(TSLexer *l, unsigned depth, unsigned first, bool attached);
 static bool skip_tuple_type(TSLexer *l, unsigned depth);
 static bool skip_bracket_type(TSLexer *l, unsigned depth);
 
-typedef enum { CODE, INTERPOLATION, LINE_INTERPOLATION } GroupMode;
+typedef enum {
+  CODE,
+  CODE_AFTER_SLASH,
+  INTERPOLATION,
+  LINE_INTERPOLATION
+} GroupMode;
 
-// The directive that cuts a branch short, past the blocks that start in it.
 typedef struct {
   Keyword word;
   unsigned blocks;
@@ -2557,18 +2570,61 @@ static int32_t closing_bracket(int32_t open) {
   return open == '(' ? ')' : open == '[' ? ']' : open == '{' ? '}' : 0;
 }
 
+typedef struct {
+  unsigned count;
+  char closers[MAX_TYPE_DEPTH + 1];
+} Nesting;
+
+static bool nest(Nesting *nesting, unsigned depth, GroupMode mode, int32_t c) {
+  bool code = mode == CODE;
+  char *closers = nesting->closers;
+  if (code && c == '}')
+    while (nesting->count > 1 && closers[nesting->count - 1] != '}')
+      --nesting->count;
+  int32_t close = code || c == '(' ? closing_bracket(c) : 0;
+  if (nesting->count && c == closers[nesting->count - 1]) --nesting->count;
+  else if (close && nesting->count <= depth)
+    closers[nesting->count++] = (char)close;
+  else return false;
+  return true;
+}
+
 static bool
-skip_piece(TSLexer *l, unsigned depth, GroupMode mode, BranchEnd *end) {
+skip_backtick(TSLexer *l, unsigned depth, GroupMode mode, Nesting *nesting) {
+  Nesting alone = *nesting;
+  bool escaped = false;
+  advance(l);
+  while (!l->eof(l) && !eol(l->lookahead)) {
+    int32_t c = l->lookahead;
+    if (c == '/' && !escaped) {
+      *nesting = alone;
+      return alone.count;
+    }
+    advance(l);
+    if (c == '`') return true;
+    if (alone.count) nest(&alone, depth, mode, c);
+    escaped = c == '\\' && !escaped;
+  }
+  return false;
+}
+
+static bool before_operand(int32_t c) {
+  return operator_space(c) || one_of(c, "([{,;:") || op_head(c);
+}
+
+typedef enum { NO_PIECE, PIECE, SLASH } Piece;
+
+static Piece skip_piece(TSLexer *l, unsigned depth, BranchEnd *end) {
   uint32_t hashes = take_all_hashes(l);
   int32_t c = l->lookahead;
   if (end && hashes == 1 && one_of(c, "ei")) {
     Keyword word;
-    if (!read_pound_name(l, word)) return true;
+    if (!read_pound_name(l, word)) return PIECE;
     if (!strcmp(word, "if")) ++end->blocks;
     else if (ends_branch(word) && !end->blocks)
       memcpy(end->word, word, sizeof(Keyword));
     else if (!strcmp(word, "endif")) --end->blocks;
-    return true;
+    return PIECE;
   }
   if (c == '"') return skip_string(l, hashes, depth, false) || end;
   if (c == '`') {
@@ -2577,18 +2633,14 @@ skip_piece(TSLexer *l, unsigned depth, GroupMode mode, BranchEnd *end) {
   }
   if (take(l, '/')) {
     bool newline = false;
-    if (hashes) return extended_regex(NULL, l, hashes);
-    if (take(l, '/')) skip_line(l);
-    else if (take(l, '*')) return block_comment_body(NULL, l, &newline);
-    return true;
+    if (hashes) return extended_regex(NULL, l, hashes) != 0;
+    if (take(l, '*')) return block_comment_body(NULL, l, &newline);
+    if (!take(l, '/')) return SLASH;
+    skip_line(l);
+    return PIECE;
   }
-  if (hashes) return true;
-  advance(l);
-  bool code = mode == CODE;
-  int32_t close = code || c == '(' ? closing_bracket(c) : 0;
-  return !close ||
-    read_group(l, depth, mode, close, end) ||
-    (code && l->lookahead == '}');
+  if (!hashes) advance(l);
+  return PIECE;
 }
 
 static bool read_group(
@@ -2598,13 +2650,34 @@ static bool read_group(
   int32_t close,
   BranchEnd *end
 ) {
-  if (!depth--) return false;
-  while (!l->eof(l)) {
-    if (mode == LINE_INTERPOLATION && eol(l->lookahead)) return false;
-    if (take(l, close)) return true;
-    if (mode == CODE && l->lookahead == '}') return false;
-    if (!skip_piece(l, depth, mode, end)) return false;
-    if (end && *end->word) return true;
+  Nesting nesting;
+  nesting.count = 1;
+  nesting.closers[0] = (char)close;
+  bool regex = mode == CODE_AFTER_SLASH && l->lookahead != ' ';
+  if (mode == CODE_AFTER_SLASH) mode = CODE;
+  bool escaped = false;
+  int32_t previous = ' ';
+  while (!l->eof(l) && nesting.count <= depth) {
+    int32_t c = l->lookahead;
+    if (eol(c)) {
+      if (mode == LINE_INTERPOLATION) return false;
+      regex = false;
+    }
+    if (nest(&nesting, depth, mode, c)) {
+      advance(l);
+      if (!nesting.count) return true;
+    } else if (regex && c == '`') {
+      if (!skip_backtick(l, depth, mode, &nesting) && !end) return false;
+    } else {
+      if (mode == CODE && c == '}') return false;
+      Piece piece = skip_piece(l, depth - nesting.count, end);
+      if (!piece) return false;
+      if (end && *end->word) return true;
+      if (piece == SLASH && !escaped)
+        regex = !regex && before_operand(previous) && l->lookahead != ' ';
+    }
+    escaped = c == '\\' && !escaped;
+    previous = c;
   }
   return false;
 }
@@ -2616,8 +2689,14 @@ static bool skip_group(TSLexer *l, unsigned depth, int32_t close) {
 static bool skip_operand(TSLexer *l, const char *ends, bool *newline) {
   for (;;) {
     *newline |= read_layout(l, false, true).newline;
-    if (*newline || l->eof(l) || one_of(l->lookahead, ends)) return true;
-    if (!skip_piece(l, MAX_TYPE_DEPTH, CODE, NULL)) return false;
+    int32_t c = l->lookahead;
+    if (*newline || l->eof(l) || one_of(c, ends)) return true;
+    int32_t close = closing_bracket(c);
+    if (close) advance(l);
+    bool skipped = close
+      ? skip_group(l, MAX_TYPE_DEPTH, close) || l->lookahead == '}'
+      : skip_piece(l, MAX_TYPE_DEPTH, NULL) != NO_PIECE;
+    if (!skipped) return false;
   }
 }
 
@@ -2791,14 +2870,20 @@ static unsigned compiler_build(TSLexer *l) {
   return VERSION_MATCHED;
 }
 
-// Vertical tabs and form feeds separate tokens but do not space an operator.
 static bool skip_unspaced_gap(TSLexer *l) {
   return !one_of(l->lookahead, "\v\f") || skip_gap(l);
+}
+
+static bool take_marks(TSLexer *l) {
+  if (!take(l, 0xFEFF)) return false;
+  while (take(l, 0xFEFF)) continue;
+  return true;
 }
 
 static unsigned version_condition(TSLexer *l) {
   bool less = take(l, '<');
   if ((!less && !take_text(l, ">=")) || !skip_unspaced_gap(l)) return 0;
+  take_marks(l);
   int order = 0;
   unsigned index = 0;
   do {
@@ -2960,9 +3045,12 @@ static unsigned condition_atom(TSLexer *l, bool evaluated, bool *newline) {
   if (!read_name(l, name, &quoted)) return 0;
   *newline = read_layout(l, false, true).newline;
   if ((!*newline || skip_gap(l)) && take(l, ':')) {
-    if (!take(l, ':') || !skip_gap(l) || !read_name(l, name, &quoted)) return 0;
+    if (!take(l, ':') || !skip_gap(l)) return 0;
+    take_marks(l);
+    if (!read_name(l, name, &quoted)) return 0;
     selected = true;
     *newline = read_layout(l, false, true).newline;
+    if (!quoted && !strcmp(name, "_")) return UNCHECKED;
   }
   if (*newline || !take(l, '('))
     return !selected && !quoted && !strcmp(name, "true") ? MATCHED : UNMATCHED;
@@ -3009,6 +3097,7 @@ static unsigned condition_value(
   bool listed
 ) {
   bool top = depth == MAX_TYPE_DEPTH;
+  uint8_t unevaluated = top ? UNEVALUATED : GROUPED | UNEVALUATED;
   unsigned disjunction = 0, conjunction = 0;
   for (;;) {
     Layout gap = skip_layout(l, false);
@@ -3016,14 +3105,10 @@ static unsigned condition_value(
       disjunction != VERSION_MATCHED &&
       conjunction != VERSION_UNMATCHED;
     if (gap.incomplete || (gap.slash && evaluated)) return 0;
-    if (
-      listed &&
-      !evaluated &&
-      !push_operand(s, top ? UNEVALUATED : GROUPED | UNEVALUATED)
-    )
-      return 0;
+    if (listed && !evaluated && !push_operand(s, unevaluated)) return 0;
     bool negate = take(l, '!');
     while (!evaluated && op_tail(l->lookahead)) advance(l);
+    take_marks(l);
     bool newline = false;
     unsigned value;
     if (take(l, '(')) {
@@ -3035,7 +3120,14 @@ static unsigned condition_value(
       if (listed && evaluated && !push_operand(s, EVALUATED)) return 0;
       value = condition_atom(l, evaluated, &newline);
     }
-    if (!evaluated) {
+    if (value == UNCHECKED) {
+      if (listed) s->operands[s->operand_count - 1] = UNCHECKED | unevaluated;
+      do {
+        newline = false;
+        if (!skip_operand(l, top ? "" : ",)", &newline)) return 0;
+      } while (newline && !top && skip_gap(l));
+      value = UNMATCHED;
+    } else if (!evaluated) {
       if (!skip_operand(l, "&|,)", &newline)) return 0;
       if (!value) value = UNMATCHED;
     }
@@ -3061,15 +3153,12 @@ static unsigned condition_value(
   }
 }
 
-// The branch around the innermost level. One whose condition is still open is
-// not entered yet, so it leaves the choice to the branch around it.
 static unsigned outer_branch(const Scanner *s) {
   unsigned level = s->levels - 1U;
   while (level && !s->branches[level - 1]) --level;
   return level ? s->branches[level - 1] : MATCHED;
 }
 
-// An error can leave the condition of the branch open.
 static unsigned leave_branch(Scanner *s) {
   uint8_t *branch = &s->branches[s->levels - 1];
   if (!*branch) end_condition(s);
@@ -3138,8 +3227,6 @@ static bool declaration_start(TSLexer *l) {
 
 enum BlockKind { ITEM_BLOCK, CASE_BLOCK, ATTRIBUTE_BLOCK };
 
-// The kind of the conditional block whose first condition was read last. Among
-// statements, only a declaration after the list makes it an attribute block.
 static enum BlockKind block_kind(TSLexer *l, bool statement) {
   unsigned depth = 1;
   bool attribute = false, first = true;
@@ -3519,7 +3606,6 @@ static bool skip_integer(TSLexer *l) {
   return true;
 }
 
-// A `~` that touches the word in front of it is an infix operator.
 static TypeEnd skip_constraint(TSLexer *l, unsigned depth, bool attached) {
   Layout gap = skip_layout(l, false);
   if (gap.slash || gap.incomplete) return NO_TYPE;
@@ -3623,9 +3709,12 @@ static bool skip_bracket_type(TSLexer *l, unsigned depth) {
   return end == PLAIN_TYPE && take(l, ']');
 }
 
-static bool generic_arguments_follow(TSLexer *l, bool after_slash) {
+static bool
+generic_arguments_follow(const Scanner *s, TSLexer *l, bool after_slash) {
+  bool condition = only_logical_operators(s);
+  if (condition && !after_slash && !right_space(l)) return true;
   return skip_generic_arguments(l, MAX_TYPE_DEPTH, after_slash) &&
-    follows_specialization(l);
+    (condition || follows_specialization(l));
 }
 
 static bool initial_accessor(const char *word) {
@@ -3633,8 +3722,9 @@ static bool initial_accessor(const char *word) {
   return IN_LIST(word, names);
 }
 
-static bool closure_continues(TSLexer *l) {
-  if (!skip_group(l, MAX_TYPE_DEPTH, '}')) return false;
+static bool closure_continues(TSLexer *l, bool after_slash) {
+  GroupMode mode = after_slash ? CODE_AFTER_SLASH : CODE;
+  if (!read_group(l, MAX_TYPE_DEPTH, mode, '}', NULL)) return false;
   Layout layout = skip_layout(l, false);
   if (layout.incomplete) return false;
   if (layout.slash) return !layout.newline;
@@ -3649,8 +3739,6 @@ static bool closure_continues(TSLexer *l) {
 
 enum BraceKind { BODY_BRACE, ACCESSOR_BRACE, CLOSURE_BRACE };
 
-// What opens after an expression that takes a closure only if it goes on after
-// the closure.
 static enum BraceKind brace_kind(TSLexer *l) {
   advance(l);
   Layout layout = read_layout(l, false, true);
@@ -3663,7 +3751,8 @@ static enum BraceKind brace_kind(TSLexer *l) {
       if (!attributed && !strcmp(word, "case")) return BODY_BRACE;
     }
   }
-  return !layout.newline && closure_continues(l) ? CLOSURE_BRACE : BODY_BRACE;
+  return !layout.newline && closure_continues(l, layout.slash) ? CLOSURE_BRACE
+                                                               : BODY_BRACE;
 }
 
 static bool key_path_separator_follows(TSLexer *l, bool expect_member) {
@@ -3741,7 +3830,6 @@ static bool closure_signature_follows(TSLexer *l, bool *accessor) {
   return skip_arrow(l);
 }
 
-// Without a type behind it, `nonisolated(nonsending)` is a call.
 static bool nonsending_operand(TSLexer *l) {
   if (!nonsending_detail(l)) return false;
   Layout gap = skip_layout(l, false);
@@ -3795,8 +3883,6 @@ static bool word_prefix(TSLexer *l, const bool *valid, bool known_names) {
     return specifier_type_follows(l, skip_layout(l, false)) &&
       emit(l, BEFORE_CONST_TYPE);
   }
-  if (valid[SOME_NAME] && !valid[CONVENTION_AT] && !strcmp(word, "some"))
-    return finish(l, SOME_NAME);
   if (valid[UNSAFE_PREFIX] && !strcmp(word, "unsafe")) return unsafe_prefix(l);
   if (valid[BEFORE_TYPE_MODIFIER] && !strcmp(word, "nonisolated"))
     return read_type_specifiers(l, TYPE_NONSENDING) &&
@@ -3853,6 +3939,7 @@ static bool in_expression(const bool *valid) {
 }
 
 static bool operator_continues(
+  const Scanner *s,
   TSLexer *l,
   const bool *valid,
   int32_t first,
@@ -3862,7 +3949,8 @@ static bool operator_continues(
   if (first == '<' && valid[SPECIALIZE] && !in_expression(valid)) return true;
   if (first == '<' && !op_tail(l->lookahead)) {
     bool right = right_space(l);
-    return (generic_arguments_follow(l, false) && valid[SPECIALIZE]) || right;
+    return (generic_arguments_follow(s, l, false) && valid[SPECIALIZE]) ||
+      right;
   }
   if (first == '.' && l->lookahead != '.' && operator_ends(l)) {
     bool right = comment_start(l) || operator_space(l->lookahead);
@@ -3916,7 +4004,6 @@ static bool property_open(TSLexer *l) {
     emit(l, ACCESSOR_OPEN);
 }
 
-// Anywhere, a key path takes a closure as the end of a head does.
 static bool after_key_path(const bool *valid) {
   return valid[BEFORE_TRAILING_CLOSURE] && !valid[BEFORE_SIGNATURE];
 }
@@ -3926,7 +4013,9 @@ static bool scan_brace(Scanner *s, TSLexer *l, const bool *valid) {
   if (valid[BEFORE_MACRO_CLOSURE]) return emit(l, BEFORE_MACRO_CLOSURE);
   bool key_path = after_key_path(valid);
   if (valid[BEFORE_CONTROL_BODY] || key_path) {
-    bool trailing = (next_operand(s) == (GROUPED | UNEVALUATED) && !key_path) ||
+    bool trailing =
+      ((next_operand(s) & ~UNCHECKED) == (GROUPED | UNEVALUATED) &&
+        !key_path) ||
       brace_kind(l) == CLOSURE_BRACE;
     if (trailing && valid[BEFORE_TRAILING_CLOSURE])
       return emit(l, BEFORE_TRAILING_CLOSURE);
@@ -3982,7 +4071,6 @@ scan_line(Scanner *s, TSLexer *l, const bool *valid, bool known_names) {
   if (layout.incomplete) return emit(l, end);
   int32_t first = layout.slash ? '/' : l->lookahead;
   LineStart start = {0};
-  // A line can end behind a name, but not behind a modifier.
   bool in_modifiers = valid[BEFORE_DECLARATION] && !valid[LINE_BREAK];
   bool closure = valid[BEFORE_SIGNATURE] && !valid[STRING_OPEN];
   bool accessor = false, infix = false;
@@ -3997,6 +4085,7 @@ scan_line(Scanner *s, TSLexer *l, const bool *valid, bool known_names) {
   } else if (first == '.' || op_head(first)) {
     if (!layout.slash) advance(l);
     infix = operator_continues(
+      s,
       l,
       valid,
       first,
@@ -4040,7 +4129,6 @@ scan_line(Scanner *s, TSLexer *l, const bool *valid, bool known_names) {
       if (count && !strcmp(word, "of")) return emit(l, LINE_BREAK);
       if (valid[OWNERSHIP_OPERAND] && ownership_operand(word))
         return emit(l, LINE_BREAK);
-      // A name turns out to begin `async let` or `prefix operator`.
       bool declaration = in_modifiers
         ? declaration_keyword(word)
         : !strcmp(word, "let") || !strcmp(word, "operator");
@@ -4201,7 +4289,7 @@ static bool scan_operator(
     l->mark_end(l);
     if (in_expression(valid)) {
       bool empty = l->lookahead == '>';
-      if (empty || !generic_arguments_follow(l, false)) return false;
+      if (empty || !generic_arguments_follow(s, l, false)) return false;
     }
     return emit(l, SPECIALIZE);
   }
@@ -4253,6 +4341,16 @@ static bool scan_operator(
     last = c;
     ++length;
   }
+  bool negative = first == '<' && last == '-' && length == 2;
+  if (
+    !undecided &&
+    after_operand &&
+    negative &&
+    decimal(l->lookahead) &&
+    valid[SPECIALIZE] &&
+    only_logical_operators(s)
+  )
+    return emit(l, SPECIALIZE);
   if (undecided) {
     bool generic = function && length > 1 && last == '<';
     if (generic || comment)
@@ -4267,12 +4365,17 @@ static bool scan_operator(
   if (arrow && length == 2) {
     if (valid[ARROW]) return emit(l, ARROW);
     return valid[FUNCTION_ARROW] &&
-      !after_term(s, valid) &&
       (skip_layout(l, false).newline || !take_word(l, "await")) &&
       emit(l, FUNCTION_ARROW);
   }
   bool single = length == 1;
   bool reserved = single && (first == '=' || first == '.' || question);
+  if (valid[PLATFORM_OPERATOR] && !recovery) {
+    return !reserved &&
+      !(single && first == '*') &&
+      (comment || right_space(l)) &&
+      emit(l, PLATFORM_OPERATOR);
+  }
   if (name) {
     if (valid[OPERATOR_NAME] && (!reserved || valid[REGEX_OPEN]))
       return emit(l, OPERATOR_NAME);
@@ -4308,6 +4411,7 @@ static bool scan_operator(
     single ? first == '<' : length == 2 && first == '>' && last == '=';
   if (valid[CONDITION_PREFIX] && !valid[PREFIX_OPERATOR]) {
     if (!starts || !skip_unspaced_gap(l)) return emit(l, UNEXPECTED);
+    take_marks(l);
     bool matches = !decimal(l->lookahead) ? single && first == '!' && !right
       : valid[STRING_OPEN]                ? single && one_of(first, "+-")
                                           : comparison;
@@ -4326,12 +4430,11 @@ static bool scan_operator(
     single &&
     first == '<' &&
     after_operand &&
-    generic_arguments_follow(l, comment) &&
+    generic_arguments_follow(s, l, comment) &&
     valid[SPECIALIZE]
   )
     return emit(l, SPECIALIZE);
-  if (equal)
-    return (left_space != right || after_term(s, valid)) && emit(l, UNEXPECTED);
+  if (equal) return left_space != right && emit(l, UNEXPECTED);
   if (single && first == '.' && comment) {
     if (recovery) return false;
     enum Token dot = valid[MEMBER_DOT] || valid[KEY_PATH_ROOT_DOT]
@@ -4345,14 +4448,16 @@ static bool scan_operator(
   if (single && first == '&' && !right && starts)
     return valid[ADDRESS_OF] && emit(l, ADDRESS_OF);
   if (single && first == '?')
-    return left_space &&
-      valid[TERNARY_QUESTION] &&
-      !after_term(s, valid) &&
-      emit(l, TERNARY_QUESTION);
-  if (s->operand_count && !logical && valid[INFIX_OPERATOR] && starts == right)
+    return left_space && valid[TERNARY_QUESTION] && emit(l, TERNARY_QUESTION);
+  if (
+    !logical &&
+    only_logical_operators(s) &&
+    valid[INFIX_OPERATOR] &&
+    starts == right
+  )
     return emit(l, UNEXPECTED);
   if (emit_operator(l, valid, starts, right)) return true;
-  // The generated lexer reads a mark even where a longer operator starts.
+  // The generated lexer can split a longer operator here.
   bool equality = first == '=' && last == '=' && length == 2;
   return !mark &&
     first != '>' &&
@@ -4425,7 +4530,8 @@ static bool operand_follows(TSLexer *l, enum Token keyword) {
     same_line &= !layout.newline;
   }
   int32_t first = l->lookahead;
-  if (first == ':') return false;
+  if (first == ':')
+    return keyword == AFTER_KEYWORD && take(l, ':') && take(l, ':');
   if (keyword == AFTER_TRANSFER && same_line && declaration_follows(l))
     return false;
   if (separated || !(first == '.' || op_head(first))) return true;
@@ -4457,12 +4563,10 @@ static bool number_prefix(const Scanner *s, TSLexer *l, const bool *valid) {
 
 static bool scan_if(TSLexer *l, const bool *valid) {
   bool attributes = valid[ATTRIBUTE_IF_KEYWORD], cases = valid[CASE_IF_KEYWORD];
-  // Behind `return`, an operand may be missing.
   bool operand = valid[MACRO_POUND] && !valid[LINE_BREAK];
   if ((operand || valid[DIAGNOSTIC_POUND]) && !attributes && !cases)
     return false;
   l->mark_end(l);
-  // Away from the start of an item, an attribute list takes any block.
   if (attributes && !valid[DIAGNOSTIC_POUND])
     return emit(l, ATTRIBUTE_IF_KEYWORD);
   enum BlockKind kind =
@@ -4505,11 +4609,8 @@ static bool end_term(Scanner *s, TSLexer *l) {
   Layout layout = read_layout(l, false, true);
   int32_t c = l->lookahead;
   if (!layout.slash && !layout.incomplete) {
-    Keyword word;
-    if (read_keyword(l, word) && (!strcmp(word, "as") || !strcmp(word, "is")))
-      return emit(l, UNEXPECTED);
     bool ends = layout.newline || l->eof(l) || one_of(c, ",)");
-    if (!ends && one_of(c, "&|")) {
+    if (!ends && one_of(c, "&|") && only_logical_operators(s)) {
       advance(l);
       ends = take(l, c) && operator_ends(l);
     }
@@ -4594,8 +4695,9 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
     return scan_line(s, l, valid, false);
   }
   bool known_names = pending == BEFORE_MODIFIER_NAME;
+  bool loose = pending == BEFORE_LOOSE_EQUAL;
   s->trivia = NO_TRIVIA;
-  if (pending != NO_TRIVIA && !known_names) {
+  if (pending != NO_TRIVIA && !known_names && !loose) {
     bool within = pending == WITHIN_OPERAND &&
       (valid[BEFORE_CONTROL_BODY] || valid[MODULE_SEPARATOR]);
     if (
@@ -4611,6 +4713,10 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
       if (at_end) return directive_end(s, l, valid, end);
       bool has_lf = take_newline(l);
       l->mark_end(l);
+      if (loose)
+        return scan_indentation(s, l, has_lf) &&
+          set_trivia(s, pending) &&
+          emit(l, CONTINUATION);
       bool spaced = needs_left_space(l->lookahead, valid);
       return scan_indentation(s, l, has_lf) &&
         (!spaced || set_trivia(s, AFTER_SPACE)) &&
@@ -4620,11 +4726,20 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
   }
   if (l->eof(l)) return at_end && directive_end(s, l, valid, end);
   l->mark_end(l);
+  if (loose && l->lookahead != '/') {
+    bool before_value = l->lookahead != '=' && !take_word(l, "operator");
+    return before_value && emit(l, CONTINUATION);
+  }
   if (at_end && end == ENDIF_END) {
+    if (f && l->lookahead == ')') return directive_end(s, l, valid, end);
     bool comment = take(l, '/') && comment_start(l);
     return comment ? scan_comment(s, l, valid) : finish(l, UNEXPECTED);
   }
   if (!recovery) {
+    if (s->operand_count && !next_operand(s) && take_marks(l)) {
+      bool token = l->lookahead == '(' || word_continuation(l->lookahead);
+      return token ? finish(l, CONTINUATION) : emit(l, UNEXPECTED);
+    }
     if (valid[ATTRIBUTE_END]) {
       if (take(l, '#')) {
         Keyword word;
@@ -4640,9 +4755,12 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
       return compiler_build(l) && emit(l, BEFORE_COMPILER_BUILD);
     if (valid[BEFORE_BIT_WIDTH] && l->lookahead != '/')
       return bit_width(l) && emit(l, BEFORE_BIT_WIDTH);
-    if (valid[BEFORE_UNEVALUATED] && next_operand(s) && l->lookahead != '/') {
-      bool type = l->lookahead == '(' && function_type_operand(l);
-      return emit(l, type ? UNEXPECTED : BEFORE_UNEVALUATED);
+    unsigned operand = next_operand(s);
+    if (valid[BEFORE_UNEVALUATED] && operand && l->lookahead != '/') {
+      bool negated = (operand & UNCHECKED) && take(l, '!');
+      if (!(operand & UNCHECKED) || l->lookahead != '(')
+        return emit(l, BEFORE_UNEVALUATED);
+      if (negated) return finish(l, CONDITION_PREFIX);
     }
     if (valid[BEFORE_SUBSCRIPT] && l->lookahead == '[')
       return !(valid[KEY_PATH_ROOT_DOT] &&
@@ -4687,8 +4805,6 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
       if (valid[ATTRIBUTE_AT]) return attribute_at(l, valid);
       l->mark_end(l);
     }
-    // The generated lexer reads the `@` of `@unknown` in front of a label.
-    // Elsewhere, it would end the declaration in front of the `@`.
     bool unknown = skip_gap(l) && take_word(l, "unknown");
     if (unknown && (!operand || label_follows(l))) return false;
     if (operand) return emit(l, BEFORE_TYPE_OPERAND);
@@ -4738,7 +4854,6 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
       valid[BEFORE_TYPE_MODIFIER] ||
       valid[BEFORE_ISOLATION] ||
       (valid[BEFORE_CONST_TYPE] && l->lookahead == '_') ||
-      (valid[SOME_NAME] && l->lookahead == 's') ||
       valid[KEYWORD_LABEL]) &&
     word_start(l->lookahead)
   )
@@ -4763,9 +4878,15 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
     valid[SUPPLEMENTARY_WORD] &&
     word_start(l->lookahead) &&
     l->lookahead != '$'
-  )
-    return supplementary_word(l, true);
-  // Preserve lookahead after node reuse even when the scan fails.
+  ) {
+    if (l->lookahead != 'o') return supplementary_word(l, true);
+    if (!take_word(l, "operator")) return supplementary_word(l, false);
+    return skip_gap(l) &&
+      take(l, '=') &&
+      operator_ends(l) &&
+      set_trivia(s, BEFORE_LOOSE_EQUAL) &&
+      emit(l, CONTINUATION);
+  }
   if (!recovery && take(l, '}')) {
     Keyword word;
     if (skip_gap(l) && skip_name(l, word)) labels_closure(l, word);
@@ -4807,7 +4928,6 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
   if (hashes && first != '/')
     return !recovery && valid[POUND] && emit(l, POUND);
   if (first != '.' && !op_head(first)) return false;
-  // A `>` that closes type arguments is a token of the generated lexer.
   if (
     first == '>' &&
     !operator_position(valid) &&
@@ -4824,6 +4944,7 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
   }
   if (first == '/' && comment_start(l)) {
     if (!scan_comment(s, l, valid)) return false;
+    if (loose) return set_trivia(s, pending);
     if (
       !recovery &&
       (valid[BEFORE_NAME] ||
@@ -4856,7 +4977,6 @@ bool tree_sitter_swift_external_scanner_scan(
   } else if (f->kind == STRING || f->kind == MULTILINE_STRING)
     matched = scan_string(s, l, f, valid);
   else {
-    // Only a control character may be a space that no token here includes.
     bool stray =
       !valid[REGEX_SPECIAL_CONTROL] && space(l->lookahead) && !l->eof(l);
     matched = scan_regex(s, l, f, valid);

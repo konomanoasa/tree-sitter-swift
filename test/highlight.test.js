@@ -944,14 +944,16 @@ switch g { case h: i; @unknown default: j }`).filter(([text]) =>
 test("Captured self and accessor parameters differ from ordinary references", () => {
   assert.deepEqual(
     finalCaptures(`let a = { [weak self] in self }
-var b: C { get { d } set(e) { e } }`).filter(([text]) =>
-      ["self", "e"].includes(text),
+var b: C { get { d } set(e) { e } }
+struct F { var g: C { yielding h { i } } }`).filter(([text]) =>
+      ["self", "e", "h"].includes(text),
     ),
     [
       ["self", "variable.builtin"],
       ["self", "variable.builtin"],
       ["e", "variable.parameter"],
       ["e", "variable"],
+      ["h", "variable"],
     ],
   );
 });

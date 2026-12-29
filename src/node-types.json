@@ -223,10 +223,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "operator_reference",
             "named": true
           },
@@ -449,10 +445,6 @@
         },
         {
           "type": "nil_literal",
-          "named": true
-        },
-        {
-          "type": "opaque_type",
           "named": true
         },
         {
@@ -682,6 +674,10 @@
         },
         {
           "type": "implicitly_unwrapped_type",
+          "named": true
+        },
+        {
+          "type": "inferred_type",
           "named": true
         },
         {
@@ -1003,6 +999,10 @@
           "named": true
         },
         {
+          "type": "operator_name",
+          "named": true
+        },
+        {
           "type": "version",
           "named": true
         }
@@ -1118,10 +1118,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -1490,10 +1486,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -1686,10 +1678,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -1893,10 +1881,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -2073,10 +2057,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -2244,10 +2224,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -2461,10 +2437,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "operator_reference",
             "named": true
           },
@@ -2668,10 +2640,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -2998,10 +2966,6 @@
         },
         {
           "type": "nil_literal",
-          "named": true
-        },
-        {
-          "type": "opaque_type",
           "named": true
         },
         {
@@ -3437,10 +3401,6 @@
           "named": true
         },
         {
-          "type": "opaque_type",
-          "named": true
-        },
-        {
           "type": "operator_declaration",
           "named": true
         },
@@ -3785,10 +3745,6 @@
           "named": true
         },
         {
-          "type": "opaque_type",
-          "named": true
-        },
-        {
           "type": "optional_binding_condition",
           "named": true
         },
@@ -3987,10 +3943,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -4157,10 +4109,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -4324,10 +4272,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -4500,10 +4444,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -4714,10 +4654,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -5013,10 +4949,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -5180,10 +5112,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -5765,10 +5693,6 @@
           "named": true
         },
         {
-          "type": "opaque_type",
-          "named": true
-        },
-        {
           "type": "operator_declaration",
           "named": true
         },
@@ -5993,10 +5917,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -6354,10 +6274,6 @@
         },
         {
           "type": "nil_literal",
-          "named": true
-        },
-        {
-          "type": "opaque_type",
           "named": true
         },
         {
@@ -6871,6 +6787,10 @@
             "named": true
           },
           {
+            "type": "inferred_type",
+            "named": true
+          },
+          {
             "type": "inline_array_type",
             "named": true
           },
@@ -7070,10 +6990,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -7241,10 +7157,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -7431,10 +7343,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -7893,6 +7801,10 @@
             "named": true
           },
           {
+            "type": "inferred_type",
+            "named": true
+          },
+          {
             "type": "inline_array_type",
             "named": true
           },
@@ -7968,6 +7880,10 @@
           },
           {
             "type": "implicitly_unwrapped_type",
+            "named": true
+          },
+          {
+            "type": "inferred_type",
             "named": true
           },
           {
@@ -8183,10 +8099,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -8544,10 +8456,6 @@
         },
         {
           "type": "nil_literal",
-          "named": true
-        },
-        {
-          "type": "opaque_type",
           "named": true
         },
         {
@@ -9188,6 +9096,10 @@
         },
         {
           "type": "implicitly_unwrapped_type",
+          "named": true
+        },
+        {
+          "type": "inferred_type",
           "named": true
         },
         {
@@ -9982,10 +9894,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -10605,6 +10513,10 @@
       "required": false,
       "types": [
         {
+          "type": "attribute",
+          "named": true
+        },
+        {
           "type": "conditional_compilation_block",
           "named": true
         },
@@ -10749,10 +10661,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -11026,10 +10934,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -11281,10 +11185,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -11524,10 +11424,6 @@
           "named": true
         },
         {
-          "type": "opaque_type",
-          "named": true
-        },
-        {
           "type": "operator_reference",
           "named": true
         },
@@ -11732,10 +11628,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -16164,10 +16056,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -16421,10 +16309,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -16706,10 +16590,6 @@
         },
         {
           "type": "nil_literal",
-          "named": true
-        },
-        {
-          "type": "opaque_type",
           "named": true
         },
         {
@@ -17038,10 +16918,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -17669,10 +17545,6 @@
           "named": true
         },
         {
-          "type": "opaque_type",
-          "named": true
-        },
-        {
           "type": "operator_declaration",
           "named": true
         },
@@ -17904,10 +17776,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -18095,10 +17963,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -18293,10 +18157,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -18663,10 +18523,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "optional_type",
             "named": true
           },
@@ -18891,10 +18747,6 @@
             "named": true
           },
           {
-            "type": "opaque_type",
-            "named": true
-          },
-          {
             "type": "operator_reference",
             "named": true
           },
@@ -19103,10 +18955,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -19537,11 +19385,19 @@
             "named": true
           },
           {
+            "type": "inferred_type",
+            "named": true
+          },
+          {
             "type": "inline_array_type",
             "named": true
           },
           {
             "type": "metatype_type",
+            "named": true
+          },
+          {
+            "type": "opaque_type",
             "named": true
           },
           {
@@ -19692,10 +19548,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {
@@ -19876,10 +19728,6 @@
         },
         {
           "type": "nil_literal",
-          "named": true
-        },
-        {
-          "type": "opaque_type",
           "named": true
         },
         {
@@ -20164,10 +20012,6 @@
           },
           {
             "type": "nil_literal",
-            "named": true
-          },
-          {
-            "type": "opaque_type",
             "named": true
           },
           {

@@ -57,6 +57,24 @@ test("Node types distinguish required and optional single fields across syntax v
   }
 });
 
+test("Node types declare an opaque type for a type but not for an expression", () => {
+  const opaque = {
+    argument: { value: false },
+    pattern_binding: { value: false },
+    return_statement: { value: false },
+    type_annotation: { type: true },
+    typealias_declaration: { type: true },
+  };
+  for (const [name, fields] of Object.entries(opaque)) {
+    const node = nodeTypes.find((entry) => entry.type === name && entry.named);
+    for (const [field, expected] of Object.entries(fields)) {
+      const types = node.fields[field].types.map(({ type }) => type);
+      assert.equal(types.includes("existential_type"), true, name);
+      assert.equal(types.includes("opaque_type"), expected, name);
+    }
+  }
+});
+
 test("A grouped parameter's type field belongs only to its tuple element", () => {
   const parser = createParser();
   const source = "typealias F = ((inout Int), _ x: (sending Int)) -> Void";

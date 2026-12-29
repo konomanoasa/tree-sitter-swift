@@ -288,6 +288,21 @@ static void unevaluated_operands_count_the_open_statement_heads(void) {
   assert(end_head(&scanner, &input.lexer) && outside_heads(&scanner));
 }
 
+static void an_unchecked_operand_lasts_until_its_parentheses_end(void) {
+  const uint8_t operands[] =
+    {UNMATCHED, CONDITION_START, GROUPED | UNCHECKED | UNEVALUATED, EVALUATED};
+  Scanner scanner = {0};
+  Input input = input_for("a && (M::_ + b\n&& c || d) && e\n");
+  assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+  assert(scanner.operand_count == sizeof(operands));
+  assert(!memcmp(scanner.operands, operands, sizeof(operands)));
+  assert(only_logical_operators(&scanner));
+  assert(pop_operand(&scanner) == EVALUATED);
+  assert(outside_heads(&scanner) && !only_logical_operators(&scanner));
+  assert(start_head(&scanner, &input.lexer) && !outside_heads(&scanner));
+  assert(end_head(&scanner, &input.lexer) && outside_heads(&scanner));
+}
+
 static void
 nested_branches_restore_the_outer_match_and_share_the_byte_limit(void) {
   const bool valid[TOKEN_COUNT] =
@@ -360,7 +375,7 @@ a_line_break_keeps_its_trivia_within_the_recorded_indentation(void) {
 }
 
 static void trivia_after_comments_and_slash_lookahead_round_trips(void) {
-  for (Trivia trivia = AFTER_SPACE; trivia <= WHOLE_OPERATOR; ++trivia) {
+  for (Trivia trivia = AFTER_SPACE; trivia <= WITHIN_OPERAND; ++trivia) {
     Scanner scanner = {0}, restored = {0};
     char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
     assert(push(&scanner, STRING, 2));
@@ -485,6 +500,7 @@ int main(void) {
   nested_conditions_round_trip_until_each_ends();
   leaving_a_branch_ends_its_unfinished_condition();
   unevaluated_operands_count_the_open_statement_heads();
+  an_unchecked_operand_lasts_until_its_parentheses_end();
   restored_extended_regex_consumes_the_entire_closing_delimiter();
   bare_regex_preserves_operator_spacing_at_the_state_limit();
   capture_names_round_trip_at_the_shared_byte_limit();

@@ -9,8 +9,6 @@ function commaList(item) {
   return seq(separated(item), optional(","));
 }
 
-// A second token for ordinary punctuation would hide it from error recovery.
-// The scanner makes sure that no space precedes it.
 function joined(text) {
   return "!()*+,.:<=>?[]{|}~".includes(text[0])
     ? text
@@ -502,7 +500,6 @@ function keywordNameRules(name, words) {
   };
 }
 
-// A missing scanner state transition must not stand in for a line ending.
 function conditionalDirective($, keyword, start = $._if_condition) {
   return seq(
     keyword,
@@ -570,7 +567,6 @@ function annotationField($, rule) {
   );
 }
 
-// In a subscript, a parameter with one name has no argument label.
 function parameterHead($, labeled, subscript) {
   const local = field("local_name", $._label);
   return seq(
@@ -600,7 +596,7 @@ function parameterClause($, labeled, labeledVariadic) {
 function regularParameter($, labeled, subscript) {
   return seq(
     parameterHead($, labeled, subscript),
-    annotationField($, $.explicit_parameter_annotation),
+    annotationField($, $.parameter_annotation),
     optional($._default_value),
   );
 }
@@ -609,12 +605,8 @@ function variadicParameter($, labeled, subscript) {
   return seq(
     parameterHead($, labeled, subscript),
     choice(
-      variadicAnnotation(
-        $,
-        $.explicit_parameter_annotation,
-        $.explicit_variadic_annotation,
-      ),
-      annotationField($, $.explicit_pack_annotation),
+      variadicAnnotation($, $.parameter_annotation, $.variadic_annotation),
+      annotationField($, $.pack_annotation),
     ),
   );
 }
@@ -650,7 +642,6 @@ function groupedType($, element) {
   return seq("(", rename(element, $.tuple_type_element), optional(","), ")");
 }
 
-// A type starts with a run of specifiers, or holds one behind attributes and parentheses.
 function specifiedTypeRules(kind, run, ...outer) {
   const grouped = `grouped_${kind}`;
   const attributed = `attributed_${kind}`;
@@ -681,7 +672,6 @@ function bracketedSuffix(suffix, closures) {
   return prec.right(seq(suffix, optional(closures)));
 }
 
-// Only an open run of suffixes can take closures.
 function suffixRules(name, closures, suffixes) {
   const run = `_${name}_suffixes`;
   const open = `_open_${name}_suffixes`;
@@ -726,7 +716,6 @@ function macroRules(scope, prefix) {
   };
 }
 
-// Without parentheses, the directive has to end its line.
 function locationDirective($, boundary, item = (node) => node) {
   const bare = rename($.bare_location, $.source_location_directive);
   return choice(
@@ -990,10 +979,14 @@ function platformVersions($) {
     alias("*", $.operator_name),
     optional($._availability_version),
   );
+  const platform = choice(
+    $.availability_argument,
+    alias($.operator_platform, $.availability_argument),
+  );
   return seq(
     repeat(seq(wildcard, ",")),
-    $.availability_argument,
-    repeat(seq(",", choice(wildcard, $.availability_argument))),
+    platform,
+    repeat(seq(",", choice(wildcard, platform))),
   );
 }
 
@@ -1131,7 +1124,7 @@ const statementRules = {
     prec.right(
       seq(
         "do",
-        optional(alias($._explicit_plain_throws, $.throws_clause)),
+        optional(alias($._plain_throws, $.throws_clause)),
         field("body", $.code_block),
         repeat($.catch_clause),
       ),
@@ -1825,7 +1818,6 @@ const patternRules = {
     ),
   _pattern_body: ($) => patternBody($, $._expression_pattern),
   _expression_pattern: ($) => $._expression,
-  // Outside parentheses, `=` ends the pattern.
   _outer_pattern: ($) => prec(2, patternBody($, $._expression)),
   _structured_pattern: ($) =>
     choice(
@@ -1928,7 +1920,6 @@ function variants(context, rules) {
 
 const boundRules = {
   ...patternRules,
-  // A lone name is bound.
   _expression_pattern: ($) =>
     choice(
       $._unnamed_postfix,
@@ -2048,8 +2039,8 @@ const bodyRules = {
             field("parameters", $.closure_parameter_clause),
             separated(choice($._identifier, $._projection, "_")),
           ),
-          optional(alias($.explicit_plain_effects, $.function_effects)),
-          optional(field("result", alias($.closure_result, $.return_clause))),
+          optional(alias($.plain_effects, $.function_effects)),
+          optional(field("result", $.return_clause)),
         ),
       ),
       "in",
@@ -2112,25 +2103,7 @@ function patternContexts($) {
   return [$, boundContext($)];
 }
 
-function typeNameRules(concrete) {
-  return {
-    _type_name: ($) => choice($._type_word, $._projection, "Self"),
-    _type_word: ($) =>
-      concrete
-        ? choice(
-            names($, reserved("concrete", $._word)),
-            alias($._some_name, $.identifier),
-          )
-        : names($, $._word),
-    type_module_selector: ($) =>
-      seq(field("name", $._type_word), alias($._module_separator, "::")),
-  };
-}
-
-function baseTypeRules(context) {
-  const operand = context === "operand";
-  const element = ($) =>
-    operand ? choice($._simple_type, $.pack_type) : $._simple_type;
+function baseTypeRules(element) {
   return {
     _constraint_type: ($) => choice(element($), $.composition_type),
     _simple_type: ($) => choice($._postfix_type, $.suppressed_type),
@@ -2141,7 +2114,7 @@ function baseTypeRules(context) {
         $._type_reference,
         $.array_type,
         $.inline_array_type,
-        ...(operand || context === "inferred" ? [$.inferred_type] : []),
+        $.inferred_type,
         $.dictionary_type,
         $.tuple_type,
         $.qualified_type,
@@ -2198,168 +2171,137 @@ function baseTypeRules(context) {
   };
 }
 
-const annotationRules = {
-  type_annotation: ($) => typeAnnotation($._type),
-  parameter_annotation: ($) =>
-    typeAnnotation(choice($._result_type, $._modified_type)),
-  variadic_annotation: ($) => typeAnnotation($._grouped_variadic),
-  pack_annotation: ($) =>
-    typeAnnotation(
+const typeRules = {
+  _type: ($) => choice($._plain_type, $.attributed_type),
+  _unmodified_type: ($) =>
+    choice($._plain_type, rename($._type_with_attributes, $.attributed_type)),
+  _result_type: ($) => choice($._type, $._sending_type),
+  ...specifiedTypeRules("sending", "_sending_specifiers", "_type_specifiers"),
+  ...specifiedTypeRules(
+    "modified",
+    "_modified_specifiers",
+    "_sending_specifiers",
+    "_type_specifiers",
+  ),
+  parameter_pack: ($) => packExpansion($._sending_type, $._modified_type),
+  _plain_type: ($) =>
+    choice($._constraint_type, $.function_type, $._boxed_type, $.pack_type),
+  ...baseTypeRules(($) => $._simple_type),
+  inline_array_type: ($) => seq($._inline_array_head, "]"),
+  _inline_array_head: ($) =>
+    seq(
+      "[",
       choice(
-        rename($.pack_expansion_type, $.pack_type),
-        rename($.parameter_pack, $.pack_type),
+        seq(field("count", $._type), "of"),
+        seq(field("count", $._integer_count), alias($._integer_of, "of")),
       ),
+      $._inline_element,
     ),
-  typed_property: ($) =>
-    seq(field("pattern", $._identifier), annotationField($)),
-};
-
-const opaqueTypes = {
-  opaque_type: ($) => seq("some", $._box_operand),
-  single_opaque: ($) => seq("some", $._box_constraint),
-};
-
-function typeRules(context) {
-  const concrete = context === "concrete";
-  return {
-    _type: ($) => choice($._plain_type, $.attributed_type),
-    _unmodified_type: ($) =>
-      choice($._plain_type, rename($._type_with_attributes, $.attributed_type)),
-    _result_type: ($) => choice($._type, $._sending_type),
-    ...specifiedTypeRules("sending", "_sending_specifiers", "_type_specifiers"),
-    ...specifiedTypeRules(
-      "modified",
-      "_modified_specifiers",
-      "_sending_specifiers",
-      "_type_specifiers",
-    ),
-    parameter_pack: ($) => packExpansion($._sending_type, $._modified_type),
-    _plain_type: ($) =>
-      choice($._constraint_type, $.function_type, $._boxed_type, $.pack_type),
-    ...baseTypeRules(context),
-    inline_array_type: ($) => seq($._inline_array_head, "]"),
-    _inline_array_head: ($) =>
-      seq(
-        "[",
-        choice(
-          seq(field("count", $._type), "of"),
-          seq(field("count", $._integer_count), alias($._integer_of, "of")),
-        ),
-        $._inline_element,
-      ),
-    generic_argument_clause: ($) => seq($._generic_argument_head, ">"),
-    _generic_argument_head: ($) =>
-      seq(alias($._specialize, "<"), optional($._generic_arguments)),
-    _generic_arguments: ($) => commaList($._generic_argument),
-    _generic_argument: ($) => choice($._expandable_type, $._integer_argument),
-    _type_argument: ($) => choice($._type, $._integer_argument),
-    _inline_element: ($) => field("element", $._type_argument),
-    function_parameters: ($) => {
-      const parameter = choice(
-        rename($.function_type_parameter, $.tuple_type_element),
-        rename($.sending_element, $.tuple_type_element),
-        rename($.modified_element, $.tuple_type_element),
-      );
-      const variadic = rename($.variadic_type_parameter, $.tuple_type_element);
-      return seq(
-        choice(
-          $._tuple_open,
-          seq(
-            "(",
-            choice(
-              commaList(parameter),
-              seq(
-                optional(seq(separated(parameter, ","), ",")),
-                variadic,
-                repeat(seq(",", parameter)),
-                optional(","),
-              ),
+  generic_argument_clause: ($) => seq($._generic_argument_head, ">"),
+  _generic_argument_head: ($) =>
+    seq(alias($._specialize, "<"), optional($._generic_arguments)),
+  _generic_arguments: ($) => commaList($._generic_argument),
+  _generic_argument: ($) => choice($._expandable_type, $._integer_argument),
+  _type_argument: ($) => choice($._type, $._integer_argument),
+  _inline_element: ($) => field("element", $._type_argument),
+  function_parameters: ($) => {
+    const parameter = choice(
+      rename($.function_type_parameter, $.tuple_type_element),
+      rename($.sending_element, $.tuple_type_element),
+      rename($.modified_element, $.tuple_type_element),
+    );
+    const variadic = rename($.variadic_type_parameter, $.tuple_type_element);
+    return seq(
+      choice(
+        $._tuple_open,
+        seq(
+          "(",
+          choice(
+            commaList(parameter),
+            seq(
+              optional(seq(separated(parameter, ","), ",")),
+              variadic,
+              repeat(seq(",", parameter)),
+              optional(","),
             ),
           ),
         ),
-        ")",
-      );
-    },
-    function_type_parameter: ($) => {
-      const type = choice(
-        $._expandable_type,
-        rename($.parameter_pack, $.pack_type),
-      );
-      return choice(
-        field("type", type),
-        seq(
-          functionParameterLabel($),
-          field("type", choice(type, $._sending_type, $._modified_type)),
-        ),
-      );
-    },
-    variadic_type_parameter: ($) =>
+      ),
+      ")",
+    );
+  },
+  function_type_parameter: ($) => {
+    const type = choice(
+      $._expandable_type,
+      rename($.parameter_pack, $.pack_type),
+    );
+    return choice(
+      field("type", type),
       seq(
-        optional(functionParameterLabel($)),
-        choice(
-          $._variadic_element,
-          seq(field("type", choice($._sending_type, $._modified_type)), "..."),
-        ),
+        functionParameterLabel($),
+        field("type", choice(type, $._sending_type, $._modified_type)),
       ),
-    _grouped_variadic: ($) => rename($.grouped_variadic, $.tuple_type),
-    grouped_variadic: ($) => groupedType($, $.variadic_element),
-    variadic_element: ($) => $._variadic_element,
-    _variadic_element: ($) =>
+    );
+  },
+  variadic_type_parameter: ($) =>
+    seq(
+      optional(functionParameterLabel($)),
       choice(
-        field("type", $._grouped_variadic),
-        seq(field("type", choice($._type, $._grouped_variadic)), "..."),
+        $._variadic_element,
+        seq(field("type", choice($._sending_type, $._modified_type)), "..."),
       ),
-    ...functionTypeRules("function_parameters", ($) =>
-      field("result", $._result_type),
     ),
-    _boxed_type: ($) =>
-      choice(
-        ...(concrete ? [] : [$.opaque_type]),
-        $.existential_type,
-        rename($.optional_box, $.optional_type),
-        rename($.unwrapped_box, $.implicitly_unwrapped_type),
-      ),
-    _single_box: ($) =>
-      choice(
-        ...(concrete ? [] : [rename($.single_opaque, $.opaque_type)]),
-        rename($.single_existential, $.existential_type),
-        rename($.optional_box, $.optional_type),
-        rename($.unwrapped_box, $.implicitly_unwrapped_type),
-      ),
-    optional_box: ($) =>
-      prec.dynamic(-1, seq($._single_box, alias($._type_question, "?"))),
-    unwrapped_box: ($) =>
-      prec.dynamic(-1, seq($._single_box, alias($._type_exclamation, "!"))),
-    single_existential: ($) => seq("any", $._box_constraint),
-    existential_type: ($) => seq("any", $._box_operand),
-    _box_operand: ($) =>
-      choice($._box_constraint, rename($.box_composition, $.composition_type)),
-    _box_constraint: ($) =>
-      choice($._nonoptional_type, rename($.box_suppression, $.suppressed_type)),
-    box_suppression: ($) => seq("~", $._nonoptional_type),
-    box_composition: ($) =>
-      seq($._constraint_type, alias($._type_ampersand, "&"), $._box_constraint),
-    attributed_type: ($) =>
-      choice(
-        prec.right(1, seq($._type_specifiers, $._unmodified_type)),
-        $._type_with_attributes,
-      ),
-    _type_with_attributes: ($) =>
-      prec.right(1, seq($._type_attribute, $._unmodified_type)),
-    plain_effects: ($) => effects(alias($._plain_throws, $.throws_clause)),
-    _plain_throws: ($) =>
-      seq("throws", optional(seq(alias($._throws_open, "("), $._type, ")"))),
-  };
-}
-
-function typeContexts($) {
-  return [
-    $,
-    ...["concrete", "explicit"].map((context) =>
-      variantSymbols($, context, typeRules(context), false),
+  _grouped_variadic: ($) => rename($.grouped_variadic, $.tuple_type),
+  grouped_variadic: ($) => groupedType($, $.variadic_element),
+  variadic_element: ($) => $._variadic_element,
+  _variadic_element: ($) =>
+    choice(
+      field("type", $._grouped_variadic),
+      seq(field("type", choice($._type, $._grouped_variadic)), "..."),
     ),
-  ];
-}
+  ...functionTypeRules("function_parameters", ($) =>
+    field("result", $._result_type),
+  ),
+  _boxed_type: ($) =>
+    choice(
+      $.opaque_type,
+      $.existential_type,
+      rename($.optional_box, $.optional_type),
+      rename($.unwrapped_box, $.implicitly_unwrapped_type),
+    ),
+  _single_box: ($) =>
+    choice(
+      rename($.single_opaque, $.opaque_type),
+      rename($.single_existential, $.existential_type),
+      rename($.optional_box, $.optional_type),
+      rename($.unwrapped_box, $.implicitly_unwrapped_type),
+    ),
+  optional_box: ($) =>
+    prec.dynamic(-1, seq($._single_box, alias($._type_question, "?"))),
+  unwrapped_box: ($) =>
+    prec.dynamic(-1, seq($._single_box, alias($._type_exclamation, "!"))),
+  opaque_type: ($) => seq("some", $._box_operand),
+  single_opaque: ($) => seq("some", $._box_constraint),
+  single_existential: ($) => seq("any", $._box_constraint),
+  existential_type: ($) => seq("any", $._box_operand),
+  _box_operand: ($) =>
+    choice($._box_constraint, rename($.box_composition, $.composition_type)),
+  _box_constraint: ($) =>
+    choice($._nonoptional_type, rename($.box_suppression, $.suppressed_type)),
+  box_suppression: ($) => seq("~", $._nonoptional_type),
+  box_composition: ($) =>
+    seq($._constraint_type, alias($._type_ampersand, "&"), $._box_constraint),
+  attributed_type: ($) =>
+    choice(
+      prec.right(1, seq($._type_specifiers, $._unmodified_type)),
+      $._type_with_attributes,
+    ),
+  _type_with_attributes: ($) =>
+    prec.right(1, seq($._type_attribute, $._unmodified_type)),
+  plain_effects: ($) => effects(alias($._plain_throws, $.throws_clause)),
+  _plain_throws: ($) =>
+    seq("throws", optional(seq(alias($._throws_open, "("), $._type, ")"))),
+};
 
 const reservedWords = [
   "Any",
@@ -2482,14 +2424,11 @@ export default grammar({
     $._shared_declaration,
     $._member,
     $._declaration_prefix,
-    ...typeContexts($).flatMap(($) => [
-      $._plain_type,
-      $._constraint_type,
-      $._simple_type,
-      $._nonoptional_type,
-    ]),
+    $._plain_type,
+    $._constraint_type,
+    $._simple_type,
+    $._nonoptional_type,
     $._type_word,
-    $._concrete_type_word,
     $._contextual_name,
     $._named_member,
     $._declaration_attribute,
@@ -2503,8 +2442,8 @@ export default grammar({
   reserved: {
     global: () => reservedWords,
     label: () => ["inout", "_"],
-    concrete: () => [...reservedWords, "some"],
     operand: () => [...reservedWords, "await"],
+    getter: () => ["borrow", "mutate"],
   },
   extras: ($) => [
     /[ \t\v\f\u00a0]/,
@@ -2565,12 +2504,10 @@ export default grammar({
       [$._default_group, $._value_default_group],
     ]),
     [$._items, $._result_items],
-    ...typeContexts($).flatMap(($) => [
-      [$.function_type_parameter, $.tuple_type_element],
-      [$.variadic_type_parameter, $.variadic_element],
-      [$._postfix_type, $._box_constraint],
-      [$._postfix_type, $.box_suppression],
-    ]),
+    [$.function_type_parameter, $.tuple_type_element],
+    [$.variadic_type_parameter, $.variadic_element],
+    [$._postfix_type, $._box_constraint],
+    [$._postfix_type, $.box_suppression],
     [$._type_name, $._identifier],
     [$.type_module_selector, $._identifier],
     [$._modifiers_prefix],
@@ -2730,6 +2667,7 @@ export default grammar({
     $._before_version,
     $._before_version_label,
     $._before_platforms,
+    $._platform_operator,
     $._before_bit_width,
     $._before_compiler_build,
     $.operator_reference,
@@ -2756,6 +2694,7 @@ export default grammar({
     $._after_location,
     $._after_member_location,
     $._attribute_at,
+    $._obsolete_at,
     $._prefixed_type_at,
     $._before_type_modifier,
     $._parameter_specifiers,
@@ -2763,7 +2702,6 @@ export default grammar({
     $._inheritance_specifiers,
     $._before_isolation,
     $._before_const_type,
-    $._some_name,
     $._declaration_at,
     $._bare_attribute_at,
     $._objc_at,
@@ -2835,7 +2773,7 @@ export default grammar({
         field("name", $._identifier),
         optional($.generic_parameter_clause),
         "=",
-        field("type", $._concrete_type),
+        field("type", $._type),
         optional($.generic_where_clause),
       ),
     struct_declaration: ($) => nominal($, "struct", $.member_block),
@@ -2919,7 +2857,7 @@ export default grammar({
       seq(
         optional($._declaration_prefix),
         "var",
-        alias($.explicit_typed_property, $.pattern_binding),
+        alias($.typed_property, $.pattern_binding),
         optional($._before_body),
         field("body", alias($.requirement_block, $.accessor_block)),
       ),
@@ -2957,7 +2895,7 @@ export default grammar({
       seq(
         optional($._declaration_prefix),
         "extension",
-        field("type", $._explicit_type),
+        field("type", $._type),
         optional($.inheritance_clause),
         optional($.generic_where_clause),
         field("body", $.member_block),
@@ -2991,15 +2929,12 @@ export default grammar({
         ),
       ),
     _inheritance_target: ($) =>
-      choice(
-        $._explicit_plain_type,
-        alias($.inherited_modifier, $.attributed_type),
-      ),
+      choice($._plain_type, alias($.inherited_modifier, $.attributed_type)),
     inherited_modifier: ($) =>
       prec.right(
         1,
         choice(
-          seq($._before_isolation, "nonisolated", $._explicit_plain_type),
+          seq($._before_isolation, "nonisolated", $._plain_type),
           seq($._type_attribute, $._inheritance_target),
         ),
       ),
@@ -3043,7 +2978,7 @@ export default grammar({
     associated_value: ($) =>
       seq(
         optional(seq(optional("_"), choice("_", $._element_label), ":")),
-        field("type", $._concrete_type),
+        field("type", $._type),
         optional($._default_value),
       ),
     _raw_value: ($) =>
@@ -3061,7 +2996,7 @@ export default grammar({
         "associatedtype",
         field("name", $._identifier),
         optional($.inheritance_clause),
-        optional(seq("=", $._explicit_type)),
+        optional(seq("=", $._type)),
         optional($.generic_where_clause),
       ),
     _init_head: ($) =>
@@ -3128,15 +3063,19 @@ export default grammar({
           ),
         ),
       ),
+    _getter: ($) =>
+      choice(
+        "get",
+        seq(
+          "yielding",
+          choice("get", names($, reserved("getter", $._word)), $._projection),
+        ),
+      ),
     coroutine_accessor: ($) => coroutineAccessor($, "_read"),
     read_accessor: ($) =>
       choice(
         coroutineAccessor($, "_read"),
-        accessor(
-          $,
-          choice(seq(optional("yielding"), "get"), "unsafeAddress"),
-          resultBlock($),
-        ),
+        accessor($, choice($._getter, "unsafeAddress"), resultBlock($)),
       ),
     set_accessor: ($) => namedAccessor($, "set"),
     init_accessor: ($) => namedAccessor($, "init"),
@@ -3150,14 +3089,7 @@ export default grammar({
     effectful_accessor: ($) =>
       seq($._effectful_getter, field("body", resultBlock($))),
     _effectful_getter: ($) =>
-      accessor(
-        $,
-        seq(
-          optional("yielding"),
-          "get",
-          alias($.explicit_plain_effects, $.function_effects),
-        ),
-      ),
+      accessor($, seq($._getter, alias($.plain_effects, $.function_effects))),
     requirement_block: ($) => {
       function pair(read, write) {
         const getter = alias(read, $.accessor_declaration);
@@ -3174,14 +3106,14 @@ export default grammar({
         "}",
       );
     },
-    get_requirement: ($) => accessor($, seq(optional("yielding"), "get")),
+    get_requirement: ($) => accessor($, $._getter),
     set_requirement: ($) => accessor($, "set"),
     borrow_requirement: ($) => accessor($, "borrow"),
     mutate_requirement: ($) => accessor($, "mutate"),
     operator_declaration: ($) => {
       const declaration = (fixity, name) =>
         seq(
-          optional($._attribute_blocks),
+          optional($._operator_attributes),
           fixity,
           optional($._before_declaration),
           "operator",
@@ -3232,7 +3164,10 @@ export default grammar({
     observed_property: ($) =>
       seq(
         field("pattern", $._identifier),
-        annotationField($, $.observed_annotation),
+        choice(
+          annotationField($, $.observed_annotation),
+          variadicAnnotation($, $.opaque_annotation),
+        ),
       ),
     observed_annotation: ($) =>
       typeAnnotation(
@@ -3268,8 +3203,23 @@ export default grammar({
         choice(
           $.attributed_type,
           alias($.operand_function_type, $.function_type),
-          $._boxed_type,
+          $.existential_type,
+          alias($.optional_existential, $.optional_type),
+          alias($.unwrapped_existential, $.implicitly_unwrapped_type),
         ),
+      ),
+    _existential_box: ($) =>
+      choice(
+        alias($.single_existential, $.existential_type),
+        alias($.optional_existential, $.optional_type),
+        alias($.unwrapped_existential, $.implicitly_unwrapped_type),
+      ),
+    optional_existential: ($) =>
+      prec.dynamic(-1, seq($._existential_box, alias($._type_question, "?"))),
+    unwrapped_existential: ($) =>
+      prec.dynamic(
+        -1,
+        seq($._existential_box, alias($._type_exclamation, "!")),
       ),
     _macro_head: ($) =>
       prec.right(
@@ -3315,6 +3265,11 @@ export default grammar({
       ),
     availability_argument: ($) =>
       seq(choice($._identifier, $._projection), $._availability_version),
+    operator_platform: ($) =>
+      seq(
+        alias($._platform_operator, $.operator_name),
+        $._availability_version,
+      ),
     _availability_version: ($) => alias($._platform_version, $.version),
     _platform_version: ($) => {
       const digits = alias(/[0-9]+/, $.decimal_digits);
@@ -3403,7 +3358,14 @@ export default grammar({
       alias($.directive_module_selector, $.module_selector),
     directive_module_selector: ($) =>
       seq(
-        field("name", choice($._operand_name, $._directive_query)),
+        field(
+          "name",
+          choice(
+            $._operand_name,
+            alias("await", $.identifier),
+            $._directive_query,
+          ),
+        ),
         alias($._module_separator, "::"),
       ),
     _selected_name: ($) => choice(memberWords($, "init"), $._directive_query),
@@ -3604,7 +3566,19 @@ export default grammar({
         alias($.selected_operator, $.module_qualified_name),
       ),
     selected_operator: ($) =>
-      seq($.module_selector, field("name", $.operator_reference)),
+      seq(
+        choice(
+          $.module_selector,
+          alias($.await_module_selector, $.module_selector),
+        ),
+        field("name", $.operator_reference),
+      ),
+    await_module_selector: ($) =>
+      seq(
+        field("name", alias("await", $.identifier)),
+        $._after_keyword,
+        alias($._module_separator, "::"),
+      ),
     selected_operator_name: ($) =>
       seq($.module_selector, field("name", $.operator_name)),
     _member_name: ($) => choice($._named_member, alias("self", $.identifier)),
@@ -3629,21 +3603,36 @@ export default grammar({
         builtinAttribute($, "specialized"),
         builtinAttribute($, "differentiable", true),
       ),
-    _attribute: ($) => choice($._declaration_attribute, $._attribute_block),
+    _attribute: ($) =>
+      choice(
+        $._declaration_attribute,
+        $._obsolete_attribute,
+        $._attribute_block,
+      ),
     _attributes: ($) =>
       choice(
-        $._attribute_blocks,
+        $._operator_attributes,
         seq(
-          optional($._attribute_blocks),
+          optional($._operator_attributes),
           $._declaration_attribute,
           repeat($._attribute),
         ),
       ),
     _attribute_block: ($) =>
       alias($.conditional_attributes, $.conditional_compilation_block),
-    _attribute_blocks: ($) => repeat1($._attribute_block),
-    _branch_attributes: ($) =>
-      choice($.attribute, seq(repeat1($._attribute), optional($.attribute))),
+    _obsolete_attribute: ($) =>
+      seq(alias($.obsolete_attribute, $.attribute), $._attribute_end),
+    obsolete_attribute: ($) =>
+      attribute($, $._obsolete_at, optional($.attribute_arguments)),
+    _operator_attributes: ($) =>
+      repeat1(choice($._attribute_block, $._obsolete_attribute)),
+    _branch_attributes: ($) => {
+      const last = choice(
+        $.attribute,
+        alias($.obsolete_attribute, $.attribute),
+      );
+      return choice(last, seq(repeat1($._attribute), optional(last)));
+    },
     conditional_attributes: ($) =>
       conditionalBlock($, (name) => alias($[`attribute_${name}`], $[name])),
     attribute_if_directive: ($) => attributeBranch($, $._attribute_if),
@@ -3759,7 +3748,7 @@ export default grammar({
       ),
     layout_requirement: ($) =>
       seq(
-        field("left", $._explicit_expandable_type),
+        field("left", $._expandable_type),
         ":",
         field("right", alias($.layout_name, $.type_identifier)),
         $.attribute_group,
@@ -3906,7 +3895,7 @@ export default grammar({
         alias($._arrow, "->"),
         "\\",
         ".",
-        ":",
+        prec.right(seq(":", optional(alias("where", $.identifier)))),
         ",",
         "@",
         alias($._pound, "#"),
@@ -3951,11 +3940,7 @@ export default grammar({
     defaulted_variadic: ($) =>
       seq(
         parameterHead($),
-        variadicAnnotation(
-          $,
-          $.explicit_parameter_annotation,
-          $.explicit_variadic_annotation,
-        ),
+        variadicAnnotation($, $.parameter_annotation, $.variadic_annotation),
         $._default_value,
       ),
     closure_parameter_clause: ($) =>
@@ -3980,14 +3965,9 @@ export default grammar({
         ),
       ),
     return_clause: ($) =>
-      seq(alias($._arrow, "->"), field("type", $._explicit_result_type)),
-    function_result: ($) =>
-      seq(
-        alias($._function_arrow, "->"),
-        field("type", $._explicit_result_type),
-      ),
-    closure_result: ($) =>
       seq(alias($._arrow, "->"), field("type", $._result_type)),
+    function_result: ($) =>
+      seq(alias($._function_arrow, "->"), field("type", $._result_type)),
     _type_specifier: ($) =>
       choice(
         seq($._before_const_type, "_const"),
@@ -4019,19 +3999,28 @@ export default grammar({
           ),
         ),
       ),
-    ...annotationRules,
-    ...typeRules("inferred"),
-    ...typeNameRules(false),
-    ...opaqueTypes,
-    ...variants("concrete", {
-      ...typeRules("concrete"),
-      ...typeNameRules(true),
-    }),
-    ...variants("explicit", {
-      ...typeRules("explicit"),
-      ...opaqueTypes,
-      ...annotationRules,
-    }),
+    type_annotation: ($) => typeAnnotation($._type),
+    parameter_annotation: ($) =>
+      typeAnnotation(choice($._result_type, $._modified_type)),
+    variadic_annotation: ($) => typeAnnotation($._grouped_variadic),
+    pack_annotation: ($) =>
+      typeAnnotation(
+        choice(
+          rename($.pack_expansion_type, $.pack_type),
+          rename($.parameter_pack, $.pack_type),
+        ),
+      ),
+    opaque_annotation: ($) => typeAnnotation($.opaque_type),
+    typed_property: ($) =>
+      seq(
+        field("pattern", $._identifier),
+        choice(annotationField($), variadicAnnotation($, $.opaque_annotation)),
+      ),
+    ...typeRules,
+    _type_name: ($) => choice($._type_word, $._projection, "Self"),
+    _type_word: ($) => names($, $._word),
+    type_module_selector: ($) =>
+      seq(field("name", $._type_word), alias($._module_separator, "::")),
     any_type: () => field("name", "Any"),
     self_type_identifier: ($) =>
       prec.right(
@@ -4051,7 +4040,7 @@ export default grammar({
     _operand_inline_array: ($) =>
       seq($._before_inline_array, $._inline_array_head, "]"),
     ...variants("operand", {
-      ...baseTypeRules("operand"),
+      ...baseTypeRules(($) => choice($._simple_type, $.pack_type)),
       _type_name: ($) =>
         choice(
           $._operand_name,
@@ -4102,13 +4091,13 @@ export default grammar({
     operand_element: ($) => field("type", $._modified_operand),
     operand_pack: ($) => packExpansion($._modified_operand),
     function_effects: ($) => effects($.throws_clause),
-    throws_clause: ($) => choice("rethrows", $._explicit_plain_throws),
+    throws_clause: ($) => choice("rethrows", $._plain_throws),
     _integer_argument: ($) =>
       choice(
         $.integer_literal,
         alias($.negative_integer_argument, $.prefix_expression),
       ),
-    // Keep the sign alias distinct from the anonymous "-" used by regex and exponent queries.
+    // Keep the sign alias separate from "-" in regex and exponent queries.
     negative_integer_argument: ($) => negativeNumber($, /-/, $.integer_literal),
     _integer_count: ($) =>
       choice(
@@ -4127,19 +4116,15 @@ export default grammar({
         optional(annotationField($, $.generic_constraint)),
       ),
     generic_constraint: ($) =>
-      seq(":", $._before_constraint, field("type", $._explicit_type)),
+      seq(":", $._before_constraint, field("type", $._type)),
     generic_where_clause: ($) => seq("where", separated($.generic_requirement)),
     generic_requirement: ($) =>
       choice(
+        seq(field("left", $._expandable_type), ":", field("right", $._type)),
         seq(
-          field("left", $._explicit_expandable_type),
-          ":",
-          field("right", $._explicit_type),
-        ),
-        seq(
-          field("left", $._explicit_generic_argument),
+          field("left", $._generic_argument),
           "==",
-          field("right", $._explicit_type_argument),
+          field("right", $._type_argument),
         ),
       ),
 
