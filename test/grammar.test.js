@@ -814,6 +814,53 @@ test("unevaluated condition terms have the structure of expressions", () => {
   );
 });
 
+test("a term that only an unevaluated condition accepts keeps the node of its form", () => {
+  const parser = createParser();
+  for (const [term, type] of [
+    ["if a {}", "if_expression"],
+    ["switch a {}", "switch_expression"],
+    ["\\A", "key_path_expression"],
+    ["inout A", "attributed_type"],
+    ["a<inout B>", "specialized_expression"],
+    ["(a = b)", "parenthesized_expression"],
+    ["(A) -> B", "function_type"],
+    ["(A) -> 1", "infix_expression"],
+  ]) {
+    const root = parser.parse(
+      `#if swift(>=7) && f(${term})\n#endif\n`,
+    ).rootNode;
+    assert.equal(root.hasError, false, term);
+    const value = root
+      .descendantsOfType("argument")
+      .at(-1)
+      ?.childForFieldName("value");
+    assert.equal(value?.type, type, term);
+    assert.equal(value?.text, term);
+  }
+});
+
+test("a call has the same structure in an unevaluated condition term and in ordinary code", () => {
+  const parser = createParser();
+  for (const source of [
+    "f([(@A () -> B) -> C]())",
+    "f({ \\A\n.b })",
+    "f({ a\n<b>\nlet c = 1 })",
+  ]) {
+    const [ordinary, unevaluated] = [
+      `${source}\n`,
+      `#if swift(>=7) && ${source}\n#endif\n`,
+    ].map((text) => {
+      const root = parser.parse(text).rootNode;
+      assert.equal(root.hasError, false, text);
+      return root
+        .descendantsOfType("call_expression")
+        .find((node) => node.text === source)
+        ?.toString();
+    });
+    assert.equal(unevaluated, ordinary, source);
+  }
+});
+
 test("a condition has the same structure when an outer branch leaves it unevaluated", () => {
   const parser = createParser();
   for (const source of [
@@ -1503,9 +1550,13 @@ test("The parenthesis of an interpolation can share the line of the directive be
     text(`\\(a, b${branch}#else\n.c\n#endif /* d */)`),
     text(`\\(a${branch}#endif)\\(b${branch}#endif)`),
     text(`\\(a${branch.repeat(2)}#endif\n#endif)`),
-    text("\\(a\n#if swift(<1)\n.b(\n#endif)"),
+    text("\\(a\n#if swift(<1)\n.b +\n#endif)"),
+    text(`\\((a${branch}#endif\n))`),
+    text(`\\(a${branch}#endif))`),
     error(`\\(a${branch}#endif, b)`),
     error(`\\([a${branch}#endif])`),
+    error(`\\((a${branch}#endif))`),
+    error(`\\(f(a${branch}#endif))`),
     error(`\\(a${branch}#else)`),
     [`(a${branch}#endif)`, "error"],
   ]);
@@ -2076,6 +2127,8 @@ test("The first token of a line continues or ends the statement above it", () =>
     ["a\nasB", "identifier", "identifier"],
     ["try\na", "try_expression"],
     ["consume\na", "identifier", "identifier"],
+    ["consume\n$0", "identifier", "identifier"],
+    ["f(consume\n$0)", "error"],
     ["if a { b }\n./**/c", "if_statement", "implicit_member_expression"],
     ["let a: B\n.C", "constant_declaration"],
     ["let a: some\nB", "constant_declaration"],
@@ -2179,16 +2232,21 @@ test("A slash in a closure signature follows the bracket rules of an operator", 
   ]);
 });
 
-test("A backtick without a partner stands alone in a regex that the lookahead crosses", () => {
+test("The lookahead over a closure signature reads the text of a regex as tokens", () => {
   assertStatements([
     ["f { [a = /`/] in b }", "trailing_closure_call"],
-    ["f { [a = (/`/), b = /`/] in c }", "trailing_closure_call"],
+    ["f { [a = /`/, b = /`/] in c }", "trailing_closure_call"],
     ["f { [a = /[`]/] in b }", "trailing_closure_call"],
     ["f { [a = /((`))/] in b }", "trailing_closure_call"],
     ["f { [a = /[`]`]/] in b }", "trailing_closure_call"],
     ["f { [a = b/`c/d]`] in e }", "trailing_closure_call"],
     ["f { [a = / `b]/`] in c }", "error"],
     ["f { [a = /`]/] in b }", "error"],
+    ["f { [a = (/`/), b = /`/] in c }", "error"],
+    ["f { [a = /b/`c`] in d }", "error"],
+    ['f { [a = /"/] in b }', "error"],
+    ["f { [a = /'/] in b }", "error"],
+    ["f { [a = /[(]/] in b }", "error"],
     ["if a { /`/ } {}", "if_statement"],
     ["if a { b(/`/) }.c {}", "if_statement"],
     ["f { @A(/`/) b in c }", "trailing_closure_call"],
@@ -2583,6 +2641,7 @@ test("Compilation conditions stay on one line and combine only known operators",
     ["#if (swift(>=7),) && A\na b\n#endif", block],
     ["#if (_: A)\n#endif", "error"],
     ["#if A /*\n*/ a\n#endif", block],
+    ["#if A/*\n*/@B\n#endif\nfunc f() {}", "function_declaration"],
     ["#if/**/A\na #endif", block],
     ["#if A &&\nB\n#endif", "error"],
     ["#if A + B\n#endif", "error"],
@@ -2684,10 +2743,89 @@ test("Unevaluated terms are expressions whose infix operators are logical", () =
     [term("f(a + b)"), "error"],
     [term("f({ if a { b + c } })"), "error"],
     [term("f({\n#if a\nb + c\n#endif\n})"), "error"],
-    [term("a as B && c"), block],
-    [term("a = b"), block],
-    [term("a ? b : c"), block],
-    [term("(A) -> B"), block],
+    [term('/"/ && b'), block],
+    [term('/"/ || os(macOS)'), block],
+    [term('/"/ && b + c'), "error"],
+    [term('/"/ || f(c)'), "error"],
+  ]);
+});
+
+test("An assignment, a conditional or an arrow takes no other operator in an unevaluated term", () => {
+  const block = "conditional_compilation_block";
+  const term = (source) => `#if swift(>=7) && ${source}\n#endif`;
+  const alone = (source) => `#if false\n#if ${source}\n#endif\n#endif`;
+  assertStatements([
+    [term("(a = b) && f(c ? d : e, g -> h)"), block],
+    [term("f(a ? b && c : d)"), block],
+    [term("f(a as B as C, d as E = f)"), block],
+    [term("f({ return a -> b })"), block],
+    [term("f((A...) -> B, () -> b.c())"), block],
+    [term("f((inout A) throws(B & C) -> any D & E)"), block],
+    [term("f(a = inout (B) -> C, a = @D (B) -> C & E)"), block],
+    [term("f(a = nonisolated(nonsending) (B) -> C)"), block],
+    [term("f((nil) -> B, (a.class) -> copy b)"), block],
+    [term("f(a ->\ntry b, if c {} -> d)"), block],
+    [term('f({ a -> "b" })'), block],
+    [term("b && /a/ && c"), block],
+    [term("repeat a = b"), block],
+    [term("f(a && repeat b ? c : d)"), block],
+    [term("repeat a || b[c]"), block],
+    [term("a || b[c]"), "error"],
+    [alone("a as B"), block],
+    [alone("a = b"), block],
+    [term("a as B"), "error"],
+    [term("a = b"), "error"],
+    [term("a ? b : c"), "error"],
+    [term("(A) -> B"), "error"],
+    [term("f(a = b && c)"), "error"],
+    [term("f(a && b = c)"), "error"],
+    [term("f(a = b as C)"), "error"],
+    [term("f({ a -> b })"), "error"],
+    [term("inout\n(A) -> B"), block],
+    [term("any (A) -> B"), "error"],
+    [term("any ~A = b"), "error"],
+    [term("@A\nB = c"), "error"],
+    [term("f(any A? -> b)"), "error"],
+    [term("f(a -> try b)"), "error"],
+    [term("f(a && @B () -> C = d)"), "error"],
+    [term("f(a = nonisolated(b) (C) -> D)"), "error"],
+    [term("/a/ = b"), "error"],
+    [term("a && /b/ as C"), "error"],
+    [term("f((A & B) -> C)"), "error"],
+    [term("f((A) -> [B & C])"), "error"],
+    [term("f(a ? repeat b : c = d)"), "error"],
+  ]);
+});
+
+test("Only an unevaluated term takes a value with an incomplete branch, a bare root or a specifier", () => {
+  const block = "conditional_compilation_block";
+  const term = (source) => `#if swift(>=7) && ${source}\n#endif`;
+  assertStatements([
+    [term("if a {}\nelse {}"), block],
+    [term("f(-if a {})"), block],
+    [term("if a = b {} else {}"), block],
+    [term("f(if let a = b && c {})"), block],
+    [term("if case a && b = c {}"), block],
+    [term("if let a = if b {} else {} {}"), block],
+    [term("f({ switch a {} })"), block],
+    [term("if a {}\nelse {} && b + c"), "error"],
+    [term("if a = b && c {}"), "error"],
+    [term("if f(a = b && c) {}"), "error"],
+    [term("f(if a {} b)"), "error"],
+    [term("\\A && f(\\[A], \\A<B>?)"), block],
+    [term("\\A\n.b"), block],
+    [term("f(\\ ..a)"), block],
+    [term("f(\\A..b)"), "error"],
+    [term("f({ \\A\n.b })"), block],
+    [term("f(\\A\n.b)"), "error"],
+    [term("f(\\A { b })"), "error"],
+    ["f(\\A)", "error"],
+    [term("f(inout A, a as inout sending B)"), block],
+    [term("[inout A]()"), block],
+    [term("f(a as sending inout B)"), "error"],
+    [term("f(sending A)"), "error"],
+    ["f(a as inout B)", "error"],
+    [term("f({ func a<B: inout C>() {} })"), "error"],
   ]);
 });
 
@@ -2695,11 +2833,22 @@ test("An angle bracket behind an unevaluated name opens type arguments or is a p
   const block = "conditional_compilation_block";
   const term = (text) => `#if swift(>=7) && ${text}\n#endif`;
   assertStatements([
-    [term("a<b> && c"), block],
-    [term("a<sending, -3>"), block],
+    [term("a<b>"), block],
+    [term("a<b>.c"), block],
+    [term("a<b>\n(c)"), block],
+    [term("f(a<b, c>, d<inout e>)"), block],
+    [term("f([a<sending>])"), block],
     [term("f([a<b<-1>>])"), block],
-    [term("a < b >\n(c)"), block],
+    [term("a< && f(b<)"), block],
     [term("a<- && f(b<, c<-)"), block],
+    [term("a < b >\n(c)"), "error"],
+    [term("f({ a <b>\nlet c = 1 })"), block],
+    [term("f({ a <b >\nlet c = 1 })"), "error"],
+    [term("f({ a<b>\nlet c = 1 })"), "error"],
+    [term("a<b> && c"), "error"],
+    [term("a<b, c>"), "error"],
+    [term("f(a<b> as C)"), "error"],
+    [term("f(a<isolated b>)"), "error"],
     [term("f(a < b)"), "error"],
     [term("f(a<-b>(c))"), "error"],
     [term("f(a()<b>)"), "error"],
@@ -2722,7 +2871,7 @@ test("An equals sign behind the name operator needs no matching spaces", () => {
   ]);
 });
 
-test("A module named with a wildcard leaves the rest of its condition unevaluated", () => {
+test("A module named with a wildcard leaves the rest of its condition, head, branch or parentheses unchecked", () => {
   const block = "conditional_compilation_block";
   assertStatements([
     ["#if M::_.b\n#endif", block],
@@ -2731,8 +2880,28 @@ test("A module named with a wildcard leaves the rest of its condition unevaluate
     ["#if a && M::_ ? b : c\n#endif", block],
     ["#if (M::_ + b) && c\n#endif", block],
     ["#if (M::_ { a })\n#endif", block],
+    ["#if (M::_\n+ b)\n#endif", block],
+    ["#if os(M::_.b) && arch(M::_ + b)\n#endif", block],
+    ["#if swift(>=7) && f(M::_ + b, c + d)\n#endif", block],
+    ["#if swift(>=7) && a[M::_ + b]\n#endif", block],
+    ["#if swift(>=7) && f(M::_ { b + c })\n#endif", block],
+    ["#if swift(>=7) && f(@A(M::_ + b) C)\n#endif", block],
+    ["#if swift(>=7) && f(if let a = b && M::_ + c, d + e {})\n#endif", block],
+    ["#if swift(>=7) && f({ guard M::_ + b else {} })\n#endif", block],
+    ["#if swift(>=7) && f({ if M::_ + b { c + d } })\n#endif", "error"],
+    ["#if swift(>=7) && f(a ? M::_ + b : c)\n#endif", block],
+    ["#if swift(>=7) && f(a ? M::_ : b + c)\n#endif", "error"],
+    ["#if swift(>=7) && (a ? M::_ : b + c)\n#endif", "error"],
     ["#if (M::_ + b) && f(c)\n#endif", "error"],
     ["#if (M::_) + b\n#endif", "error"],
+    ["#if M::_ +\nb\n#endif", "error"],
+    ["#if os(M::_, b c)\n#endif", "error"],
+    ["#if os(a, M::_)\n#endif", "error"],
+    ["#if swift(M::_)\n#endif", "error"],
+    ["#if swift(>=7) && f(a + b, M::_)\n#endif", "error"],
+    ["#if swift(>=7) && f(M::_) + c\n#endif", "error"],
+    ["#if swift(>=7) && [M::_ + b]\n#endif", "error"],
+    ["#if swift(>=7) && f({ M::_ + b })\n#endif", "error"],
     ["#if M::_ {}\n#endif", "error"],
     ["#if M::_, a\n#endif", "error"],
     ["#if M::`_`.b\n#endif", "error"],
@@ -2765,11 +2934,29 @@ test("An unevaluated term ends like the condition of a statement", () => {
     ["#if swift(>=7) && f({ if a {} })\n#endif", block],
     ["#if swift(>=7) && f({ if a {} {} })\n#endif", block],
     ["#if swift(>=7) && a\n.b\n#endif", block],
-    ["#if swift(>=7) && f(a\n.b)\n#endif", block],
-    ["#if swift(>=7) && f({ \\a\n.b })\n#endif", block],
     ["#if swift(>=7) && f({\n}\n)\n#endif", block],
     ["#if swift(>=7) && /a b/\n#endif", block],
     ["#if swift(>=7) && a b\n#endif", "error"],
+  ]);
+});
+
+test("Only an operator joins the lines of an unevaluated term in brackets", () => {
+  const block = "conditional_compilation_block";
+  const term = (source) => `#if swift(>=7) && ${source}\n#endif`;
+  assertStatements([
+    [term("(\na\n&& b\n)"), block],
+    [term("f(a ?\nb : c, d\n= e)"), block],
+    [term("f(() ->\nA)"), block],
+    [term("f({ a\n.b\n.c })"), block],
+    [term("f((A) -> any B\n.c, d as E\n.f)"), block],
+    [term("f({ a; (A) -> B\n.c })"), block],
+    [term("f((A) -> B\n.c)"), "error"],
+    [term("(a\n.b)"), "error"],
+    [term("f(a\n.b)"), "error"],
+    [term("[a\n.b]"), "error"],
+    [term("f(a.\nb)"), "error"],
+    [term("f(a\n{ b })"), "error"],
+    [term("a &&\nb"), "error"],
   ]);
 });
 
@@ -2788,6 +2975,15 @@ test("Conditions admit one module selector before an evaluated name", () => {
     ["#if M::N::a\n#endif", "error"],
     ["#if M::a(b)\n#endif", "error"],
     ["#if swift(>=M::a)\n#endif", "error"],
+    ["#if !await::a && !unsafe::b\n#endif", block],
+    ["#if a::await && `await`::a\n#endif", block],
+    ["#if canImport(A.await::B)\n#endif", block],
+    ["#if consume::a\n#endif", block],
+    ["#if await::a\n#endif", "error"],
+    ["#if a && unsafe::b\n#endif", "error"],
+    ["#if canImport(await::A)\n#endif", "error"],
+    ["#if swift(>=7) && await::a\n#endif", "error"],
+    ["#if try::a\n#endif", "error"],
   ]);
 });
 
@@ -2799,7 +2995,9 @@ test("A module path keeps the dot beside the module that follows it", () => {
     ["#if canImport(A.self)\n#endif", "error"],
     ["#if canImport(A.Self)\n#endif", "error"],
     ["#if canImport(A.init)\n#endif", "error"],
-    ["#if canImport(A\n.B)\n#endif", block],
+    ["#if canImport(A .B)\n#endif", block],
+    ["#if canImport(A. B)\n#endif", "error"],
+    ["#if canImport(A\n.B)\n#endif", "error"],
     ["#if canImport(A.\nB)\n#endif", "error"],
   ]);
 });
@@ -4484,6 +4682,7 @@ test("Words in front of a type start an operand only together with the type", ()
     ["[(any\nP) -> A]()", "error"],
     ["[(any (P)) -> A]()", "error"],
     ["[(await) -> A]()", "error"],
+    ["[(A.await, [B.each.await?]) -> A.await]()", "call_expression"],
     ["[(self, repeat each self) -> [self]]()", "call_expression"],
     ["\\[self: self].b", "key_path_expression"],
     ["\\self<A>?.b", "key_path_expression"],
@@ -4586,8 +4785,15 @@ test("Three dots after a type mark a variadic parameter or a range operator in a
     ["let a: some A...", "constant_declaration"],
     ["var a: some A ... { b }", "variable_declaration"],
     ["var a: some A... { didSet {} }", "variable_declaration"],
-    ["let a: some A... = b", "error"],
-    ["let a: some A\n...b", "constant_declaration", "prefix_expression"],
+    ["let a: [some A]\n...", "constant_declaration"],
+    ["let a: G<some A>..., b: B", "constant_declaration"],
+    ["var a: inout (some A) -> B... { b }", "variable_declaration"],
+    ["let (a, b): (some A, B)...", "constant_declaration"],
+    ["let a: [A]...", "error"],
+    ["let a: () throws(some A) -> B...", "error"],
+    ["let a: `some`...", "error"],
+    ["let a: [some A]... = b", "error"],
+    ["let a: some A\n...b", "error"],
   ]);
 });
 
@@ -5140,7 +5346,7 @@ test("Observers, coroutine yields and borrowing accessors constrain the property
   ]);
 });
 
-test("Any name behind yielding stands for the getter", () => {
+test("One token behind yielding stands for the getter", () => {
   const struct = (body, expected) => [
     `struct S { var a: A { ${body} } }`,
     expected,
@@ -5153,11 +5359,18 @@ test("Any name behind yielding stands for the getter", () => {
     struct("yielding\nset async { b }", "struct_declaration"),
     struct("yielding c { b } set { d }", "struct_declaration"),
     struct("yielding `borrow` { b }", "struct_declaration"),
+    struct("yielding 1 { b }", "struct_declaration"),
+    struct('yielding "a" async { b }', "struct_declaration"),
+    struct("yielding ( { b }", "struct_declaration"),
+    struct("yielding + { b }", "struct_declaration"),
     struct("get { b } yielding c { d }", "error"),
     struct("yielding mutating get { b }", "error"),
     struct("yielding borrow { b }", "error"),
     struct("yielding mutate { b }", "error"),
     struct("yielding c.d { b }", "error"),
+    struct("yielding 1 2 { b }", "error"),
+    struct("yielding () { b }", "error"),
+    struct("yielding #a { b }", "error"),
     struct("yielding", "error"),
     struct("yielding()", "error"),
     struct("yielding { b }", "error"),

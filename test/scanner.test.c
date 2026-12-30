@@ -215,7 +215,8 @@ static void full_state_round_trips_without_splitting_a_frame(void) {
 }
 
 static void nested_conditions_round_trip_until_each_ends(void) {
-  const bool valid[TOKEN_COUNT] = {[CONDITION_END] = true, [ENDIF_END] = true};
+  const bool valid[TOKEN_COUNT] =
+    {[IF_CONDITION] = true, [CONDITION_END] = true, [ENDIF_END] = true};
   const uint8_t operands[] = {
     VERSION_UNMATCHED,
     CONDITION_START,
@@ -231,10 +232,10 @@ static void nested_conditions_round_trip_until_each_ends(void) {
   Scanner scanner = {0}, restored = {0};
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   Input input = input_for("swift(>=7) && a\n");
-  assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+  assert(start_condition(&scanner, &input.lexer, valid, false));
   assert(pop_operand(&scanner) == EVALUATED);
   input = input_for("swift(>=7) && a(b) || c && (swift(>=7) && d) || e\n");
-  assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+  assert(start_condition(&scanner, &input.lexer, valid, false));
   assert(scanner.operand_count == sizeof(operands));
   assert(!memcmp(scanner.operands, operands, sizeof(operands)));
   while (push_operand(&scanner, EVALUATED)) continue;
@@ -258,12 +259,13 @@ static void nested_conditions_round_trip_until_each_ends(void) {
 }
 
 static void leaving_a_branch_ends_its_unfinished_condition(void) {
-  const bool valid[TOKEN_COUNT] = {[ELSE_END] = true, [ENDIF_END] = true};
+  const bool valid[TOKEN_COUNT] =
+    {[IF_CONDITION] = true, [ELSE_END] = true, [ENDIF_END] = true};
   const enum Token ends[] = {ELSE_END, ENDIF_END};
   Scanner scanner = {0};
   Input input = input_for("A && (\n");
   for (unsigned i = 0; i < COUNT_OF(ends); ++i) {
-    assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+    assert(start_condition(&scanner, &input.lexer, valid, false));
     assert(scanner.operand_count && !scanner.branches[scanner.levels - 1]);
     assert(directive_end(&scanner, &input.lexer, valid, ends[i]));
     assert(!scanner.operand_count);
@@ -289,11 +291,16 @@ static void unevaluated_operands_count_the_open_statement_heads(void) {
 }
 
 static void an_unchecked_operand_lasts_until_its_parentheses_end(void) {
-  const uint8_t operands[] =
-    {UNMATCHED, CONDITION_START, GROUPED | UNCHECKED | UNEVALUATED, EVALUATED};
+  const bool valid[TOKEN_COUNT] = {[IF_CONDITION] = true};
+  const uint8_t operands[] = {
+    UNMATCHED,
+    CONDITION_START,
+    GROUPED | UNCHECKED | WHOLE | UNEVALUATED,
+    EVALUATED
+  };
   Scanner scanner = {0};
   Input input = input_for("a && (M::_ + b\n&& c || d) && e\n");
-  assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+  assert(start_condition(&scanner, &input.lexer, valid, false));
   assert(scanner.operand_count == sizeof(operands));
   assert(!memcmp(scanner.operands, operands, sizeof(operands)));
   assert(only_logical_operators(&scanner));
@@ -305,22 +312,26 @@ static void an_unchecked_operand_lasts_until_its_parentheses_end(void) {
 
 static void
 nested_branches_restore_the_outer_match_and_share_the_byte_limit(void) {
-  const bool valid[TOKEN_COUNT] =
-    {[CONDITION_END] = true, [ELSE_END] = true, [ENDIF_END] = true};
+  const bool valid[TOKEN_COUNT] = {
+    [IF_CONDITION] = true,
+    [CONDITION_END] = true,
+    [ELSE_END] = true,
+    [ENDIF_END] = true
+  };
   Scanner scanner = {0}, restored = {0};
   char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
   Input input = input_for("swift(>=6)\n");
-  assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+  assert(start_condition(&scanner, &input.lexer, valid, false));
   assert(directive_end(&scanner, &input.lexer, valid, CONDITION_END));
   assert(!skip_branch(&scanner));
   input = input_for("compiler(<6)\n");
-  assert(start_condition(&scanner, &input.lexer, IF_CONDITION));
+  assert(start_condition(&scanner, &input.lexer, valid, false));
   assert(directive_end(&scanner, &input.lexer, valid, CONDITION_END));
   assert(skip_branch(&scanner));
   assert(push(&scanner, STRING, 1));
   scanner.stack[0].suspended = true;
   Scanner next = scanner;
-  while (start_condition(&next, &input.lexer, IF_CONDITION)) {
+  while (start_condition(&next, &input.lexer, valid, false)) {
     assert(directive_end(&next, &input.lexer, valid, CONDITION_END));
     scanner = next;
     input = input_for(input.source);
@@ -375,7 +386,10 @@ a_line_break_keeps_its_trivia_within_the_recorded_indentation(void) {
 }
 
 static void trivia_after_comments_and_slash_lookahead_round_trips(void) {
-  for (Trivia trivia = AFTER_SPACE; trivia <= WITHIN_OPERAND; ++trivia) {
+  for (
+    Trivia trivia = AFTER_SPACE; trivia <= BEFORE_ODD_INTERPOLATION_END;
+    ++trivia
+  ) {
     Scanner scanner = {0}, restored = {0};
     char bytes[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
     assert(push(&scanner, STRING, 2));
