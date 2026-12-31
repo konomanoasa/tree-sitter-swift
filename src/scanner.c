@@ -367,7 +367,7 @@ static bool between(int32_t c, int32_t lo, int32_t hi) {
 }
 
 static bool one_of(int32_t c, const char *characters) {
-  return c > 0 && c < 128 && strchr(characters, (int)c);
+  return c > 0 && c < 128 && memchr(characters, c, strlen(characters));
 }
 
 static bool ascii_op(int32_t c) {
@@ -1188,8 +1188,8 @@ static bool scan_group(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
         }
         dash = true;
         enabling = false;
-      } else if (strchr(regex_flags, (int)l->lookahead)) {
-        if (!enabling && strchr("Xub", (int)l->lookahead)) return false;
+      } else if (one_of(l->lookahead, regex_flags)) {
+        if (!enabling && one_of(l->lookahead, "Xub")) return false;
         if (l->lookahead == 'x') {
           extended = enabling;
           disables = disables || !enabling;
@@ -2274,7 +2274,6 @@ static bool modified_declaration(TSLexer *l, Keyword word, Modifiers *list) {
 
 static bool modifier_list(TSLexer *l, const bool *valid, Keyword word) {
   Modifiers list = {0};
-  // Rescans still need the full modifier lookahead.
   if (!read_modifiers(l, word, &list) || (list.name && valid[STRING_OPEN]))
     return false;
   if (!valid[BEFORE_MODIFIERS]) return false;
@@ -5198,7 +5197,6 @@ static bool scan_operator(
   )
     return emit(l, UNEXPECTED);
   if (emit_operator(l, valid, starts, right)) return true;
-  // The generated lexer can split a longer operator here.
   bool equality = first == '=' && last == '=' && length == 2;
   return !mark &&
     first != '>' &&

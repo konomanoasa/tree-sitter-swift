@@ -63,7 +63,6 @@ function checkRepair({ left, original, replacement, right, atStart = false }) {
 function checkDeclaration(tree, row, text) {
   const [root, ...lines] = tree.trim().split(/\r?\n/);
   assert.match(root, /•source_file$/, tree);
-  // A preceding • can shift the name one column.
   const column = root.indexOf("•source_file") + 2;
   const bounds = new RegExp(`^${row}:0 +- +${row}:${text.length} +$`);
   assert.ok(
