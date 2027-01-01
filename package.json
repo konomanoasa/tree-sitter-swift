@@ -1,6 +1,6 @@
 {
   "name": "@konomanoasa/tree-sitter-swift",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Tree-sitter grammar for Swift.",
   "license": "MIT",
   "repository": "git+https://github.com/konomanoasa/tree-sitter-swift.git",
